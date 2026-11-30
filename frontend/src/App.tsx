@@ -4,6 +4,7 @@ import { Route, Routes } from 'react-router'
 import DefinirClave from './pages/DefinirClave'
 import Ingresar from './pages/Ingresar'
 import Admin from './pages/admin/Admin'
+import Actividad from './pages/panel/Actividad'
 import Agenda from './pages/panel/Agenda'
 import Canchas from './pages/panel/Canchas'
 import Asistente from './pages/panel/Asistente'
@@ -39,6 +40,7 @@ export default function App() {
         <Route path="cobros" element={<Cobros />} />
         <Route path="asistente" element={<Asistente />} />
         <Route path="resultados" element={<Resultados />} />
+        <Route path="actividad" element={<Actividad />} />
       </Route>
       <Route path="/admin/*" element={<Admin />} />
       {import.meta.env.DEV && (

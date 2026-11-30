@@ -2,9 +2,10 @@
 y filtra por negocio_id. La configuración es solo para el dueño (y el superadmin)."""
 
 import uuid
+from datetime import date, datetime, time, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, UploadFile, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
@@ -24,7 +25,7 @@ from app.models import (
     Usuario,
 )
 from app.schemas import panel as esquemas
-from app.services import email
+from app.services import actividad, email
 from app.services.archivos import ArchivoInvalido, borrar_imagen, guardar_imagen
 from app.services.auth import Usuario as UsuarioAuth
 from app.services.auth import link_de_invitacion
@@ -113,11 +114,56 @@ def cambiar_configuracion(
         )
     with sesion_de_negocio(panel.negocio_id) as s:
         negocio = s.get(Negocio, panel.negocio_id)
+        antes = {campo: getattr(negocio, campo) for campo in valores}
         for campo, valor in valores.items():
             setattr(negocio, campo, valor)
-        s.commit()
+        s.flush()
         s.refresh(negocio)  # lo que quedó guardado (por ejemplo, 15000 -> 15000.00)
+        cambiados = [c for c in valores if antes[c] != getattr(negocio, c)]
+        if cambiados:
+            nombres = ", ".join(CAMPOS_DE_CONFIGURACION.get(c, c) for c in cambiados)
+            actividad.registrar(
+                s,
+                panel.negocio_id,
+                actividad.del_panel(panel),
+                "configuracion",
+                "configuracion_cambiada",
+                f"Cambió la configuración: {nombres}",
+                entidad="negocio",
+                entidad_id=negocio.id,
+                antes={c: antes[c] for c in cambiados},
+                despues={c: getattr(negocio, c) for c in cambiados},
+            )
+        s.commit()
         return _configuracion(negocio)
+
+
+# Cómo se nombra cada campo en el historial de actividad.
+CAMPOS_DE_CONFIGURACION = {
+    "nombre": "nombre",
+    "direccion": "dirección",
+    "barrio": "barrio",
+    "referencia": "referencia",
+    "whatsapp": "WhatsApp",
+    "latitud": "ubicación",
+    "longitud": "ubicación",
+    "servicios": "servicios",
+    "reglas": "reglas del predio",
+    "color_primario": "color",
+    "color_secundario": "color secundario",
+    "sena_tipo": "tipo de seña",
+    "sena_valor": "seña",
+    "sin_sena": "sin seña",
+    "cargo_servicio_pct": "cargo de servicio",
+    "cargo_dentro_de_sena": "cómo se ve el cargo",
+    "horas_cancelacion": "anticipación para cancelar",
+    "horas_anticipacion": "reservas de último momento",
+    "minutos_para_pagar": "minutos para pagar",
+    "asistente_activo": "asistente",
+    "asistente_nombre": "nombre del asistente",
+    "asistente_bienvenida": "bienvenida del asistente",
+    "asistente_conocimiento": "conocimiento del asistente",
+}
 
 
 @router.post("/marca/{tipo}")
@@ -291,11 +337,23 @@ def crear_cancha(datos: esquemas.NuevaCancha, panel: PanelDeConfiguracion) -> es
         )
         s.add(recurso)
         try:
-            s.commit()
+            s.flush()
         except IntegrityError as error:
             raise HTTPException(
                 status.HTTP_409_CONFLICT, f"Ya hay una cancha que se llama «{datos.nombre}»."
             ) from error
+        actividad.registrar(
+            s,
+            panel.negocio_id,
+            actividad.del_panel(panel),
+            "canchas",
+            "cancha_creada",
+            f"Agregó la cancha {recurso.nombre} ({deporte.nombre})",
+            recurso_id=recurso.id,
+            entidad="cancha",
+            entidad_id=recurso.id,
+        )
+        s.commit()
         return next(c for c in _canchas(s, panel.negocio_id) if c.id == recurso.id)
 
 
@@ -309,8 +367,34 @@ def cambiar_cancha(
         )
         if recurso is None:
             raise _no_encontrado("esa cancha")
-        for campo, valor in cambios.model_dump(exclude_unset=True).items():
+        valores = cambios.model_dump(exclude_unset=True)
+        antes = {campo: getattr(recurso, campo) for campo in valores}
+        nombre_antes = recurso.nombre
+        for campo, valor in valores.items():
             setattr(recurso, campo, valor)
+        cambiados = [c for c in valores if antes[c] != getattr(recurso, c)]
+        if cambiados:
+            if "activo" in cambiados:
+                texto = (
+                    "Habilitó" if recurso.activo else "Deshabilitó"
+                ) + f" la cancha {recurso.nombre}"
+            elif "nombre" in cambiados:
+                texto = f"Renombró la cancha {nombre_antes} a {recurso.nombre}"
+            else:
+                texto = f"Cambió la cancha {recurso.nombre}"
+            actividad.registrar(
+                s,
+                panel.negocio_id,
+                actividad.del_panel(panel),
+                "canchas",
+                "cancha_cambiada",
+                texto,
+                recurso_id=recurso.id,
+                entidad="cancha",
+                entidad_id=recurso.id,
+                antes={c: antes[c] for c in cambiados},
+                despues={c: getattr(recurso, c) for c in cambiados},
+            )
         try:
             s.commit()
         except IntegrityError as error:
@@ -629,6 +713,7 @@ def guardar_horarios(
         )
         if propias != canchas:
             raise _no_encontrado("alguna de esas canchas")
+        antes = _franjas_para_historial(s, panel.negocio_id, canchas)
         s.execute(
             delete(Horario).where(
                 Horario.negocio_id == panel.negocio_id, Horario.recurso_id.in_(canchas)
@@ -649,7 +734,62 @@ def guardar_horarios(
                             precio_efectivo=franja.precio_efectivo,
                         )
                     )
+        s.flush()
+        despues = _franjas_para_historial(s, panel.negocio_id, canchas)
+        if antes != despues:
+            nombres = dict(
+                s.execute(select(Recurso.id, Recurso.nombre).where(Recurso.id.in_(canchas))).all()
+            )
+            precios_antes = sorted({f["precio"] for fs in antes.values() for f in fs})
+            precios_despues = sorted({f["precio"] for fs in despues.values() for f in fs})
+            detalle = ""
+            if precios_antes != precios_despues:
+                detalle = (
+                    f" (precios: {_lista_de_precios(precios_antes)} → "
+                    f"{_lista_de_precios(precios_despues)})"
+                )
+            actividad.registrar(
+                s,
+                panel.negocio_id,
+                actividad.del_panel(panel),
+                "precios",
+                "horarios_y_precios",
+                "Cambió horarios y precios de "
+                + ", ".join(sorted(nombres[c] for c in canchas))
+                + detalle,
+                recurso_id=next(iter(canchas)) if len(canchas) == 1 else None,
+                entidad="horarios",
+                antes={nombres[c]: antes.get(c, []) for c in canchas},
+                despues={nombres[c]: despues.get(c, []) for c in canchas},
+            )
     return {"canchas": len(canchas), "franjas": len(franjas)}
+
+
+def _franjas_para_historial(s, negocio_id: uuid.UUID, canchas: set[uuid.UUID]) -> dict:
+    """{cancha: [{dia, desde, hasta, precio, precio_efectivo}]}, ordenadas."""
+    resultado: dict = {}
+    filas = s.scalars(
+        select(Horario)
+        .where(Horario.negocio_id == negocio_id, Horario.recurso_id.in_(canchas))
+        .order_by(Horario.dia_semana, Horario.desde)
+    )
+    for h in filas:
+        resultado.setdefault(h.recurso_id, []).append(
+            {
+                "dia": h.dia_semana,
+                "desde": h.desde.strftime("%H:%M"),
+                "hasta": h.hasta.strftime("%H:%M"),
+                "precio": str(h.precio),
+                "precio_efectivo": str(h.precio_efectivo) if h.precio_efectivo else None,
+            }
+        )
+    return resultado
+
+
+def _lista_de_precios(precios: list[str]) -> str:
+    from decimal import Decimal
+
+    return " / ".join(actividad.plata(Decimal(p)) for p in precios) or "sin precios"
 
 
 # --- Equipo ---
@@ -688,6 +828,17 @@ def invitar_empleado(
         usuario = Usuario(negocio_id=panel.negocio_id, email=datos.email.lower(), rol="empleado")
         s.add(usuario)
         try:
+            s.flush()
+            actividad.registrar(
+                s,
+                panel.negocio_id,
+                actividad.del_panel(panel),
+                "equipo",
+                "empleado_agregado",
+                f"Agregó a {usuario.email} como empleado",
+                entidad="usuario",
+                entidad_id=usuario.id,
+            )
             s.commit()
         except IntegrityError as error:
             raise HTTPException(
@@ -733,5 +884,72 @@ def cambiar_integrante(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "Al dueño no se lo puede desactivar desde el panel. Escribinos a HayCanchas.",
             )
+        if usuario.activo != cambios.activo:
+            actividad.registrar(
+                s,
+                panel.negocio_id,
+                actividad.del_panel(panel),
+                "equipo",
+                "acceso_devuelto" if cambios.activo else "acceso_quitado",
+                ("Le devolvió el acceso a " if cambios.activo else "Le quitó el acceso a ")
+                + usuario.email,
+                entidad="usuario",
+                entidad_id=usuario.id,
+                antes={"activo": usuario.activo},
+                despues={"activo": cambios.activo},
+            )
         usuario.activo = cambios.activo
     return _integrante(usuario)
+
+
+# --- Historial de actividad ---
+
+
+@router.get("/actividad")
+def ver_actividad(
+    panel: PanelDeConfiguracion,
+    desde: date | None = None,
+    hasta: date | None = None,
+    usuario_id: uuid.UUID | None = None,
+    actor_tipo: str | None = None,
+    categoria: str | None = None,
+    recurso_id: uuid.UUID | None = None,
+    antes_de: datetime | None = None,
+    limite: int = Query(50, ge=1, le=200),
+) -> esquemas.HistorialDeActividad:
+    """De solo lectura: los movimientos más nuevos primero, de a `limite`."""
+    from app.models import Actividad
+    from app.services.disponibilidad import zona_del_negocio
+
+    zona = zona_del_negocio(panel.negocio)
+    condiciones = [Actividad.negocio_id == panel.negocio_id]
+    if desde:
+        condiciones.append(Actividad.creado_a >= datetime.combine(desde, time(0), tzinfo=zona))
+    if hasta:
+        fin = datetime.combine(hasta + timedelta(days=1), time(0), tzinfo=zona)
+        condiciones.append(Actividad.creado_a < fin)
+    if usuario_id:
+        condiciones.append(Actividad.usuario_id == usuario_id)
+    if actor_tipo:
+        condiciones.append(Actividad.actor_tipo == actor_tipo)
+    if categoria:
+        condiciones.append(Actividad.categoria == categoria)
+    if recurso_id:
+        condiciones.append(Actividad.recurso_id == recurso_id)
+    if antes_de:
+        condiciones.append(Actividad.creado_a < antes_de)
+    with sesion_de_negocio(panel.negocio_id) as s:
+        filas = list(
+            s.scalars(
+                select(Actividad)
+                .where(*condiciones)
+                .order_by(Actividad.creado_a.desc(), Actividad.id)
+                .limit(limite + 1)
+            )
+        )
+    hay_mas = len(filas) > limite
+    filas = filas[:limite]
+    return esquemas.HistorialDeActividad(
+        movimientos=[esquemas.Movimiento.model_validate(f, from_attributes=True) for f in filas],
+        siguiente=filas[-1].creado_a if hay_mas else None,
+    )

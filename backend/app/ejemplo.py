@@ -9,6 +9,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models import (
+    Actividad,
     Adicional,
     BloqueoFijo,
     Cliente,
@@ -114,6 +115,7 @@ def cargar_ejemplo(session: Session, *, reemplazar: bool = False) -> Negocio:
 def borrar_negocio(session: Session, negocio: Negocio) -> None:
     """Borra un complejo de prueba con todo lo suyo."""
     for tabla in (
+        Actividad,
         Pago,
         ReservaAdicional,
         Reserva,

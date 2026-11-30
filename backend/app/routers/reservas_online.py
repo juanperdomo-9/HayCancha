@@ -21,7 +21,7 @@ from app.db import get_session, sesion_de_negocio
 from app.models import Cliente, Cumpleanos, Deporte, Negocio, Recurso, Reserva
 from app.routers.publico import DIAS_RESERVABLES, buscar_negocio
 from app.schemas import reserva_online as esquemas
-from app.services import avisos
+from app.services import actividad, avisos
 from app.services.adicionales import AdicionalInvalido, Pedido, fijar_adicionales, pedidos_de
 from app.services.agenda import saldo, saldo_efectivo
 from app.services.cancelaciones import (
@@ -210,6 +210,7 @@ def crear_reserva_sin_sena(
         reserva.conexion = conexion
         reserva.llegada = datos.llegada
         reserva.codigo = nuevo_codigo(negocio, reserva)
+        _registrar_reserva(s, negocio, reserva)
         s.commit()
         return esquemas.ReservaCreada(
             id=reserva.id, url_pago=None, link=link_de_la_reserva(negocio, reserva)
@@ -286,10 +287,30 @@ def crear_cumpleanos_online(
         reserva.conexion = conexion
         reserva.llegada = datos.llegada
         reserva.codigo = nuevo_codigo(negocio, reserva)
+        _registrar_reserva(s, negocio, reserva)
         s.commit()
         return esquemas.ReservaCreada(
             id=reserva.id, url_pago=None, link=link_de_la_reserva(negocio, reserva)
         )
+
+
+def _registrar_reserva(s: Session, negocio: Negocio, reserva: Reserva) -> None:
+    nombre = s.scalar(select(Cliente.nombre).where(Cliente.id == reserva.cliente_id)) or "Jugador"
+    por = " con el asistente" if reserva.origen == "bot" else " desde la página"
+    que = "un cumpleaños" if reserva.cumpleanos_id else "un turno"
+    espera = " (esperando el pago de la seña)" if reserva.estado == "pendiente_pago" else ""
+    actividad.registrar(
+        s,
+        negocio.id,
+        actividad.jugador(nombre),
+        "reservas",
+        "reserva_online",
+        f"Reservó {que}{por}{espera}: "
+        + actividad.la_reserva(s, negocio, reserva, con_nombre=False),
+        recurso_id=reserva.recurso_id,
+        entidad="reserva",
+        entidad_id=reserva.id,
+    )
 
 
 def crear_reserva_online(
@@ -356,6 +377,7 @@ def crear_reserva_online(
                 status.HTTP_502_BAD_GATEWAY,
                 "No pudimos preparar el pago con Mercado Pago. Probá de nuevo en un minuto.",
             ) from error
+        _registrar_reserva(s, negocio, reserva)
         s.commit()
         return esquemas.ReservaCreada(
             id=reserva.id, url_pago=reserva.url_pago, link=link_de_la_reserva(negocio, reserva)
@@ -507,6 +529,19 @@ def cancelar(
             pago = cancelar_como_jugador(s, negocio, reserva)
         except CambioNoPermitido as error:
             raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+        nombre = s.scalar(select(Cliente.nombre).where(Cliente.id == reserva.cliente_id))
+        actividad.registrar(
+            s,
+            negocio.id,
+            actividad.jugador(nombre or "Jugador"),
+            "reservas",
+            "cancelada_por_jugador",
+            f"Canceló su reserva: {actividad.la_reserva(s, negocio, reserva, con_nombre=False)}"
+            + (" (se le devuelve la seña)" if pago is not None else ""),
+            recurso_id=reserva.recurso_id,
+            entidad="reserva",
+            entidad_id=reserva.id,
+        )
         s.commit()
         if pago is not None:
             devolver(s, negocio, pago, proveedor_para(negocio))
@@ -540,6 +575,21 @@ def cambiar_horario(
             ) from error
         except TurnoInvalido as error:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        nombre = s.scalar(select(Cliente.nombre).where(Cliente.id == reserva.cliente_id))
+        actividad.registrar(
+            s,
+            negocio.id,
+            actividad.jugador(nombre or "Jugador"),
+            "reservas",
+            "horario_cambiado_por_jugador",
+            f"Cambió el horario de su reserva del {actividad.cuando(negocio, antes)} al "
+            f"{actividad.la_reserva(s, negocio, reserva, con_nombre=False)}",
+            recurso_id=reserva.recurso_id,
+            entidad="reserva",
+            entidad_id=reserva.id,
+            antes={"inicio": antes},
+            despues={"inicio": reserva.inicio},
+        )
         s.commit()
         tareas.add_task(avisos.horario_cambiado, negocio.id, reserva.id, antes)
         return _publica(s, negocio, reserva)

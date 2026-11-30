@@ -166,9 +166,34 @@ def acreditar_pago(session: Session, negocio: Negocio, pago: PagoInformado) -> R
     if registrado is None:
         return Resultado.YA_REGISTRADO
 
+    def anotar(accion: str, texto: str) -> None:
+        from app.services import actividad
+
+        actividad.registrar(
+            session,
+            negocio.id,
+            actividad.SISTEMA,
+            "pagos",
+            accion,
+            f"{texto}: {actividad.la_reserva(session, negocio, reserva)}",
+            recurso_id=reserva.recurso_id,
+            entidad="reserva",
+            entidad_id=reserva.id,
+        )
+
     def a_devolver(resultado: Resultado) -> Resultado:
         session.execute(update(Pago).where(Pago.id == registrado).values(devolucion="pendiente"))
+        from app.services.actividad import plata
+
+        motivo = "por otro monto" if resultado is Resultado.MONTO_INVALIDO else "fuera de tiempo"
+        anotar("pago_a_devolver", f"Llegó un pago de {plata(pago.monto)} {motivo}: se devuelve")
         return resultado
+
+    def confirmada() -> Resultado:
+        from app.services.actividad import plata
+
+        anotar("pago_acreditado", f"Se acreditó la seña de {plata(pago.monto)} por Mercado Pago")
+        return Resultado.CONFIRMADA
 
     if pago.estado != "approved":
         return Resultado.NO_APROBADO
@@ -178,14 +203,14 @@ def acreditar_pago(session: Session, negocio: Negocio, pago: PagoInformado) -> R
     if reserva.estado == "pendiente_pago":
         reserva.estado, reserva.vence_a, reserva.url_pago = "confirmada", None, None
         session.flush()
-        return Resultado.CONFIRMADA
+        return confirmada()
     if reserva.estado == "vencida":
         # Si el turno sigue libre, se confirma igual; si otro lo tomó, la base lo impide.
         try:
             with session.begin_nested():
                 reserva.estado, reserva.vence_a, reserva.url_pago = "confirmada", None, None
                 session.flush()
-            return Resultado.CONFIRMADA
+            return confirmada()
         except IntegrityError as error:
             if getattr(error.orig, "sqlstate", None) != EXCLUSION_VIOLATION:
                 raise
@@ -253,6 +278,18 @@ def devolver(
             avisos.devolucion_pendiente(negocio.id, pago.id)
         return False
     pago.devolucion, pago.estado, pago.devuelto_a = "hecha", "refunded", ahora()
+    from app.services import actividad
+
+    actividad.registrar(
+        session,
+        negocio.id,
+        actividad.SISTEMA,
+        "pagos",
+        "devolucion_hecha",
+        f"Se devolvieron {actividad.plata(pago.monto_devolucion or pago.monto)} por Mercado Pago",
+        entidad="reserva",
+        entidad_id=pago.reserva_id,
+    )
     session.commit()
     logger.info("Pago %s devuelto", pago.mp_payment_id)
     return True

@@ -1,4 +1,4 @@
-import { BarChart3, Bot, CalendarDays, LogOut, Menu, X, Clock, CreditCard, Palette, Shield, SquareStack, Users, Wallet } from 'lucide-react'
+import { BarChart3, Bot, CalendarDays, History, LogOut, Menu, X, Clock, CreditCard, Palette, Shield, SquareStack, Users, Wallet } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -33,6 +33,7 @@ const SECCIONES = [
   { ruta: 'equipo', nombre: 'Equipo', icono: Users, soloDueno: true },
   { ruta: 'cobros', nombre: 'Cobros', icono: CreditCard, soloDueno: true },
   { ruta: 'asistente', nombre: 'Asistente', icono: Bot, soloDueno: true },
+  { ruta: 'actividad', nombre: 'Historial', icono: History, soloDueno: true },
 ]
 
 function PanelDelComplejo({ slug, yo }: { slug: string; yo: UsuarioSesion }) {

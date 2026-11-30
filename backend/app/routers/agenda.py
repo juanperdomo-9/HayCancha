@@ -26,6 +26,7 @@ from app.models import (
     TurnoFijo,
 )
 from app.schemas import agenda as esquemas
+from app.services import actividad
 from app.services.adicionales import AdicionalInvalido, Pedido, fijar_adicionales, pedidos_de
 from app.services.agenda import (
     agenda_del_dia,
@@ -286,6 +287,18 @@ def cargar_reserva(datos: esquemas.ReservaManual, panel: PanelActual) -> esquema
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
         if datos.sena_en_efectivo and datos.sena_monto is not None:
             _fijar_sena_en_efectivo(reserva, datos.sena_monto)
+        sena = f" (dejó {actividad.plata(reserva.sena)} de seña)" if reserva.sena > 0 else ""
+        actividad.registrar(
+            s,
+            panel.negocio_id,
+            actividad.del_panel(panel),
+            "reservas",
+            "reserva_cargada",
+            f"Cargó la reserva de {actividad.la_reserva(s, panel.negocio, reserva)}{sena}",
+            recurso_id=reserva.recurso_id,
+            entidad="reserva",
+            entidad_id=reserva.id,
+        )
         s.commit()
         return _detalle(s, panel.negocio, reserva)
 
@@ -331,6 +344,13 @@ def cambiar_reserva(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "Solo se marcan las reservas confirmadas."
             )
         valores = cambios.model_dump(exclude_unset=True)
+        antes = {
+            "asistencia": reserva.asistencia,
+            "sena": reserva.sena,
+            "saldo_cobrado": reserva.saldo_cobrado,
+            "cobrado_efectivo": reserva.cobrado_efectivo,
+            "cobrado_transferencia": reserva.cobrado_transferencia,
+        }
         if "sena_efectivo" in valores:
             monto = valores.pop("sena_efectivo")
             if pago_aprobado_de(s, panel.negocio, reserva) is not None:
@@ -345,8 +365,60 @@ def cambiar_reserva(
             reserva.cobrado_efectivo = reserva.cobrado_transferencia = None
         for campo, valor in valores.items():
             setattr(reserva, campo, valor)
+        _registrar_cambios(s, panel, reserva, antes)
         s.commit()
         return _detalle(s, panel.negocio, reserva)
+
+
+def _registrar_cambios(s: Session, panel, reserva: Reserva, antes: dict) -> None:
+    """Asistencia, seña en efectivo y cobro del saldo, cada uno con su movimiento."""
+    de = actividad.la_reserva(s, panel.negocio, reserva)
+    actor = actividad.del_panel(panel)
+
+    def anotar(categoria: str, accion: str, texto: str, campos: list[str]) -> None:
+        actividad.registrar(
+            s,
+            panel.negocio_id,
+            actor,
+            categoria,
+            accion,
+            texto,
+            recurso_id=reserva.recurso_id,
+            entidad="reserva",
+            entidad_id=reserva.id,
+            antes={c: antes[c] for c in campos},
+            despues={c: getattr(reserva, c) for c in campos},
+        )
+
+    if reserva.asistencia != antes["asistencia"]:
+        texto = {"vino": "Marcó que vino", "no_vino": "Marcó que no vino"}.get(
+            reserva.asistencia or "", "Quitó la asistencia"
+        )
+        anotar("reservas", "asistencia", f"{texto}: {de}", ["asistencia"])
+    if reserva.sena != antes["sena"]:
+        anotar(
+            "pagos",
+            "sena_en_efectivo",
+            f"Registró {actividad.plata(reserva.sena)} de seña en efectivo: {de}",
+            ["sena"],
+        )
+    if reserva.saldo_cobrado != antes["saldo_cobrado"] or (
+        reserva.saldo_cobrado and reserva.cobrado_efectivo != antes["cobrado_efectivo"]
+    ):
+        campos = ["saldo_cobrado", "cobrado_efectivo", "cobrado_transferencia"]
+        if not reserva.saldo_cobrado:
+            anotar("pagos", "saldo_no_cobrado", f"Marcó el saldo como no cobrado: {de}", campos)
+        else:
+            partes = [
+                f"{actividad.plata(m)} {forma}"
+                for m, forma in (
+                    (reserva.cobrado_efectivo, "en efectivo"),
+                    (reserva.cobrado_transferencia, "por transferencia"),
+                )
+                if m
+            ]
+            detalle = f" ({' + '.join(partes)})" if partes else ""
+            anotar("pagos", "saldo_cobrado", f"Cobró el saldo{detalle}: {de}", campos)
 
 
 @router.put("/reservas/{reserva_id}/adicionales")
@@ -389,6 +461,23 @@ def cancelar_reserva(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "Esa reserva ya no está activa."
             )
         pago = cancelar(s, panel.negocio, reserva, devolver_sena=datos.devolver_sena)
+        bloqueo = reserva.cliente_id is None
+        texto = (
+            "Levantó el bloqueo de " if bloqueo else "Canceló la reserva de "
+        ) + actividad.la_reserva(s, panel.negocio, reserva)
+        if pago is not None:
+            texto += " y pidió devolver la seña"
+        actividad.registrar(
+            s,
+            panel.negocio_id,
+            actividad.del_panel(panel),
+            "reservas",
+            "bloqueo_levantado" if bloqueo else "reserva_cancelada",
+            texto,
+            recurso_id=reserva.recurso_id,
+            entidad="reserva",
+            entidad_id=reserva.id,
+        )
         s.commit()
         if pago is not None:
             devolver(s, panel.negocio, pago, proveedor_para(panel.negocio))
@@ -426,8 +515,24 @@ def mover_reserva(
         if esta_bloqueado(s, panel.negocio, cancha.id, turno.inicio, turno.fin):
             raise HTTPException(status.HTTP_409_CONFLICT, "Ese horario tiene un bloqueo fijo.")
         esperar_turno_para_reservar(s, panel.negocio_id)
+        antes = actividad.la_reserva(s, panel.negocio, reserva)
+        previo = {"recurso_id": reserva.recurso_id, "inicio": reserva.inicio}
         reserva.recurso_id, reserva.inicio, reserva.fin = cancha.id, turno.inicio, turno.fin
         reserva.precio, reserva.precio_efectivo = turno.precio, turno.precio_efectivo
+        actividad.registrar(
+            s,
+            panel.negocio_id,
+            actividad.del_panel(panel),
+            "reservas",
+            "reserva_movida",
+            f"Movió la reserva de {antes} a {cancha.nombre}, "
+            f"{actividad.cuando(panel.negocio, turno.inicio)}",
+            recurso_id=cancha.id,
+            entidad="reserva",
+            entidad_id=reserva.id,
+            antes=previo,
+            despues={"recurso_id": cancha.id, "inicio": turno.inicio},
+        )
         try:
             s.commit()
         except IntegrityError as error:
@@ -484,6 +589,16 @@ def bloquear(datos: esquemas.Bloqueo, panel: PanelActual) -> esquemas.ResultadoD
                 if getattr(error.orig, "sqlstate", None) != EXCLUSION_VIOLATION:
                     raise
                 omitidos += 1
+        if bloqueados:
+            actividad.registrar(
+                s,
+                panel.negocio_id,
+                actividad.del_panel(panel),
+                "reservas",
+                "turnos_bloqueados",
+                f"Bloqueó {bloqueados} {'turno' if bloqueados == 1 else 'turnos'}"
+                + (f" ({datos.motivo})" if datos.motivo else ""),
+            )
         s.commit()
     return esquemas.ResultadoDeBloqueo(bloqueados=bloqueados, omitidos=omitidos)
 
@@ -570,6 +685,17 @@ def crear_bloqueo_fijo(
                 for o in fijos.get(r.recurso_id, [])
             )
         }
+        actividad.registrar(
+            s,
+            panel.negocio_id,
+            actividad.del_panel(panel),
+            "reservas",
+            "bloqueo_fijo_creado",
+            f"Creó un bloqueo fijo: {_describir_bloqueo_fijo(bloqueo, canchas)}",
+            recurso_id=bloqueo.recurso_id,
+            entidad="bloqueo_fijo",
+            entidad_id=bloqueo.id,
+        )
         s.commit()
         return esquemas.BloqueoFijoCreado(
             bloqueo=_texto_fijo(bloqueo, canchas), reservas_existentes=len(existentes)
@@ -586,8 +712,26 @@ def borrar_bloqueo_fijo(bloqueo_id: uuid.UUID, panel: PanelActual) -> None:
         )
         if bloqueo is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontramos ese bloqueo.")
+        actividad.registrar(
+            s,
+            panel.negocio_id,
+            actividad.del_panel(panel),
+            "reservas",
+            "bloqueo_fijo_borrado",
+            "Quitó el bloqueo fijo: "
+            + _describir_bloqueo_fijo(bloqueo, _nombres_de_canchas(s, panel.negocio_id)),
+            recurso_id=bloqueo.recurso_id,
+            entidad="bloqueo_fijo",
+            entidad_id=bloqueo.id,
+        )
         s.delete(bloqueo)
         s.commit()
+
+
+def _describir_bloqueo_fijo(b: BloqueoFijo, canchas: dict[uuid.UUID, str]) -> str:
+    donde = canchas.get(b.recurso_id, "cancha") if b.recurso_id else "todas las canchas"
+    motivo = f" ({b.motivo})" if b.motivo else ""
+    return f"{DIAS[b.dia_semana]} de {b.desde:%H:%M} a {b.hasta:%H:%M}, {donde}{motivo}"
 
 
 # --- Turnos fijos de juego (un cliente que juega todas las semanas) ---
@@ -653,6 +797,19 @@ def crear_turno_fijo(
         resultado = generar(s, panel.negocio, fijo)
         if datos.sena_monto and resultado.primera is not None:
             _fijar_sena_en_efectivo(resultado.primera, datos.sena_monto)
+        canchas = _nombres_de_canchas(s, panel.negocio_id)
+        actividad.registrar(
+            s,
+            panel.negocio_id,
+            actividad.del_panel(panel),
+            "turnos_fijos",
+            "turno_fijo_creado",
+            f"Creó el turno fijo de {datos.nombre}: {DIAS[fijo.dia_semana]} a las "
+            f"{fijo.desde:%H:%M}, {canchas.get(fijo.recurso_id, 'cancha')}",
+            recurso_id=fijo.recurso_id,
+            entidad="turno_fijo",
+            entidad_id=fijo.id,
+        )
         s.commit()
         return esquemas.TurnoFijoCreado(
             turno_fijo=_turno_fijo(s, fijo, _nombres_de_canchas(s, panel.negocio_id)),
@@ -675,4 +832,17 @@ def liberar_turno_fijo(turno_fijo_id: uuid.UUID, panel: PanelActual) -> None:
         if fijo is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontramos ese turno fijo.")
         dar_de_baja(s, fijo)
+        cliente = s.get(Cliente, fijo.cliente_id)
+        actividad.registrar(
+            s,
+            panel.negocio_id,
+            actividad.del_panel(panel),
+            "turnos_fijos",
+            "turno_fijo_dado_de_baja",
+            f"Dio de baja el turno fijo de {cliente.nombre if cliente else 'un jugador'}: "
+            f"{DIAS[fijo.dia_semana]} a las {fijo.desde:%H:%M}",
+            recurso_id=fijo.recurso_id,
+            entidad="turno_fijo",
+            entidad_id=fijo.id,
+        )
         s.commit()

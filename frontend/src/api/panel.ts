@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { achicarImagen } from '../utils/achicarImagen'
 import { ErrorApi, enviar, pedir, subirArchivo } from './client'
@@ -466,3 +466,35 @@ export const useCambiarAdicional = (slug: string) =>
   )
 export const useQuitarAdicional = (slug: string) =>
   useCambiarAdicionalesDelComplejo(slug, (id: string) => pedir<AdicionalPanel[]>(`${base(slug)}/adicionales/${id}`, { method: 'DELETE' }))
+
+// --- Historial de actividad ---
+
+export type Movimiento = {
+  id: string
+  creado_a: string
+  actor_tipo: 'dueno' | 'empleado' | 'superadmin' | 'jugador' | 'sistema'
+  actor_nombre: string
+  usuario_id: string | null
+  categoria: string
+  accion: string
+  descripcion: string
+  recurso_id: string | null
+  antes: Record<string, unknown> | null
+  despues: Record<string, unknown> | null
+}
+
+export type FiltrosDeActividad = { desde?: string; hasta?: string; usuario_id?: string; actor_tipo?: string; categoria?: string; recurso_id?: string }
+
+/** De a 50, los más nuevos primero; `fetchNextPage` trae los anteriores. */
+export function useActividad(slug: string, filtros: FiltrosDeActividad) {
+  return useInfiniteQuery({
+    queryKey: ['panel', slug, 'actividad', filtros],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams(Object.entries(filtros).filter(([, v]) => v) as [string, string][])
+      if (pageParam) params.set('antes_de', pageParam)
+      return pedir<{ movimientos: Movimiento[]; siguiente: string | null }>(`${base(slug)}/actividad?${params}`)
+    },
+    getNextPageParam: (ultima) => ultima.siguiente,
+  })
+}

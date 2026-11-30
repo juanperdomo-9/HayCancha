@@ -378,3 +378,25 @@ class Resultados(BaseModel):
     anterior: NumerosDelMes
     ocupacion_por_dia: list[int]
     horarios_top: list[HorarioPedido]
+
+
+class Movimiento(BaseModel):
+    """Un registro del historial de actividad."""
+
+    id: uuid.UUID
+    creado_a: datetime
+    actor_tipo: str
+    actor_nombre: str
+    usuario_id: uuid.UUID | None
+    categoria: str
+    accion: str
+    descripcion: str
+    recurso_id: uuid.UUID | None
+    antes: dict | None
+    despues: dict | None
+
+
+class HistorialDeActividad(BaseModel):
+    movimientos: list[Movimiento]
+    # Para pedir la página siguiente (los más viejos): antes_de=<esto>. None: no hay más.
+    siguiente: datetime | None

@@ -1,3 +1,4 @@
+from app.models.actividad import Actividad
 from app.models.adicional import Adicional, ReservaAdicional
 from app.models.base import Base
 from app.models.bloqueo_fijo import BloqueoFijo
@@ -17,6 +18,7 @@ from app.models.usuario import Usuario
 
 __all__ = [
     "ESTADOS_QUE_OCUPAN",
+    "Actividad",
     "Adicional",
     "Base",
     "BloqueoFijo",
