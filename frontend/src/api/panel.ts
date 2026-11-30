@@ -498,3 +498,79 @@ export function useActividad(slug: string, filtros: FiltrosDeActividad) {
     getNextPageParam: (ultima) => ultima.siguiente,
   })
 }
+
+// --- Análisis e informes (Plan Pro) ---
+
+export type Recomendacion = { tipo: string; titulo: string; texto: string; datos?: Record<string, unknown> }
+
+type TotalesDelPeriodo = {
+  reservas: number
+  facturacion: string
+  cancelaciones: number
+  faltas: number
+  de_turnos_fijos: number
+  sin_intervencion: number
+  ocupacion: number
+}
+
+export type Analisis = {
+  desde: string
+  hasta: string
+  dias: number
+  actual: TotalesDelPeriodo
+  anterior: TotalesDelPeriodo
+  variacion: { reservas: number | null; facturacion: number | null; ocupacion_puntos: number }
+  por_cancha: { cancha: string; deporte: string; ofrecidos: number; reservas: number; ocupacion: number }[]
+  franjas: { dia: number; hora: string; ofrecidos: number; reservas: number; ocupacion: number }[]
+  diario: { fecha: string; reservas: number; facturacion: string }[]
+  turnos_fijos_activos: number
+  clientes: { distintos: number; que_repiten: number }
+  recomendaciones: Recomendacion[]
+}
+
+export function useAnalisis(slug: string, desde: string, hasta: string) {
+  return useQuery({
+    queryKey: ['panel', slug, 'analisis', desde, hasta],
+    queryFn: () => pedir<Analisis>(`${base(slug)}/analisis?desde=${desde}&hasta=${hasta}`),
+    retry: false,
+  })
+}
+
+export type ResumenDeInforme = {
+  id: string
+  tipo: 'semanal' | 'mensual' | 'a_pedido'
+  desde: string
+  hasta: string
+  creado_a: string
+  con_ia: boolean
+  resumen: string
+  recomendaciones: number
+}
+
+export type Informe = ResumenDeInforme & {
+  contenido: { resumen: string; positivos: string[]; oportunidades: string[]; recomendaciones: { titulo: string; texto: string }[] }
+  datos: Analisis
+}
+
+export function useInformes(slug: string) {
+  return useQuery({ queryKey: ['panel', slug, 'informes'], queryFn: () => pedir<ResumenDeInforme[]>(`${base(slug)}/informes`), retry: false })
+}
+
+export function useInforme(slug: string, id: string | null) {
+  return useQuery({
+    queryKey: ['panel', slug, 'informes', id],
+    queryFn: () => pedir<Informe>(`${base(slug)}/informes/${id}`),
+    enabled: Boolean(id),
+  })
+}
+
+export function usePedirInforme(slug: string) {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: (periodo: { desde: string; hasta: string }) => enviar<Informe>(`${base(slug)}/informes`, 'POST', periodo),
+    onSuccess: (informe) => {
+      cliente.setQueryData(['panel', slug, 'informes', informe.id], informe)
+      cliente.invalidateQueries({ queryKey: ['panel', slug, 'informes'], exact: true })
+    },
+  })
+}

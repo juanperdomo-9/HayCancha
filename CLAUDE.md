@@ -168,6 +168,7 @@ Claves primarias `uuid` con `gen_random_uuid()`. Fechas con hora en `timestamptz
 | `pagos` | `id`, `negocio_id`, `reserva_id`, `mp_payment_id` (**único**), `monto`, `estado`, `detalle` (jsonb con la respuesta de Mercado Pago), `creado_a` |
 | `conocimiento` (fase 3) | `id`, `negocio_id`, `texto`, `embedding` (vector), `fuente` |
 | `consultas_sin_respuesta` (fase 3) | `id`, `negocio_id`, `pregunta`, `resuelta`, `creado_a` |
+| `informes` | `id`, `negocio_id`, `tipo` (`semanal`, `mensual`, `a_pedido`), `desde`, `hasta` (inclusive), `datos` (el análisis, jsonb), `contenido` (`resumen`, `positivos`, `oportunidades`, `recomendaciones`), `con_ia`, `creado_a`. Plan Pro. Los números y las recomendaciones salen de `services/analisis.py` (reglas fijas sobre las reservas reales); la IA solo redacta resumen, positivos y oportunidades, y si usa un número que no está en el análisis se descarta y queda el texto por reglas (`services/informes.py`). La tarea periódica arma el semanal (lunes 6 h) y el mensual (día 1, 6 h) y avisa por email. Nada se aplica solo |
 
 **Reservas que no se pisan.** Esta regla vive en la base de datos, no solo en el código:
 

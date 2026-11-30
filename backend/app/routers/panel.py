@@ -30,7 +30,7 @@ from app.services.archivos import ArchivoInvalido, borrar_imagen, guardar_imagen
 from app.services.auth import Usuario as UsuarioAuth
 from app.services.auth import link_de_invitacion
 from app.services.combinadas import CombinacionInvalida, cambiar_partes, partes_por_cancha
-from app.services.disponibilidad import hoy_en_el_negocio
+from app.services.disponibilidad import hoy_en_el_negocio, zona_del_negocio
 from app.services.horarios import FranjaNueva, HorariosInvalidos, validar_franjas
 from app.services.metricas import metricas_del_mes
 
@@ -953,3 +953,114 @@ def ver_actividad(
         movimientos=[esquemas.Movimiento.model_validate(f, from_attributes=True) for f in filas],
         siguiente=filas[-1].creado_a if hay_mas else None,
     )
+
+
+# --- Análisis e informes (Plan Pro) ---
+
+MAX_INFORMES_A_PEDIDO_POR_DIA = 5
+
+
+def _exigir_plan_pro(panel) -> None:
+    if panel.negocio.plan != PLAN_PRO:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "El análisis y los informes son parte del Plan Pro. Pedíselo a HayCanchas.",
+        )
+
+
+def _periodo(panel, desde: date | None, hasta: date | None) -> tuple[date, date]:
+    """[desde, hasta] inclusive -> [desde, hasta + 1). Por defecto, los últimos 30 días."""
+    hoy = hoy_en_el_negocio(panel.negocio)
+    hasta = hasta or hoy
+    desde = desde or hasta - timedelta(days=29)
+    if desde > hasta or (hasta - desde).days > 366:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Período inválido.")
+    return desde, hasta + timedelta(days=1)
+
+
+@router.get("/analisis")
+def ver_analisis(
+    panel: PanelDeConfiguracion, desde: date | None = None, hasta: date | None = None
+) -> dict:
+    """Ocupación por cancha y por franja, facturación día a día y recomendaciones."""
+    from app.services.actividad import _json
+    from app.services.analisis import analizar
+
+    _exigir_plan_pro(panel)
+    inicio, fin = _periodo(panel, desde, hasta)
+    with sesion_de_negocio(panel.negocio_id) as s:
+        return _json(analizar(s, panel.negocio, inicio, fin))
+
+
+def _resumen_de_informe(i) -> dict:
+    return {
+        "id": i.id,
+        "tipo": i.tipo,
+        "desde": i.desde,
+        "hasta": i.hasta,
+        "creado_a": i.creado_a,
+        "con_ia": i.con_ia,
+        "resumen": i.contenido.get("resumen", ""),
+        "recomendaciones": len(i.contenido.get("recomendaciones", [])),
+    }
+
+
+@router.get("/informes")
+def listar_informes(panel: PanelDeConfiguracion) -> list[dict]:
+    from app.models import Informe
+
+    _exigir_plan_pro(panel)
+    with sesion_de_negocio(panel.negocio_id) as s:
+        informes = s.scalars(
+            select(Informe)
+            .where(Informe.negocio_id == panel.negocio_id)
+            .order_by(Informe.creado_a.desc())
+            .limit(60)
+        )
+        return [_resumen_de_informe(i) for i in informes]
+
+
+@router.get("/informes/{informe_id}")
+def ver_informe(informe_id: uuid.UUID, panel: PanelDeConfiguracion) -> dict:
+    from app.models import Informe
+
+    _exigir_plan_pro(panel)
+    with sesion_de_negocio(panel.negocio_id) as s:
+        informe = s.scalar(
+            select(Informe).where(Informe.id == informe_id, Informe.negocio_id == panel.negocio_id)
+        )
+        if informe is None:
+            raise _no_encontrado("ese informe")
+        return {**_resumen_de_informe(informe), "contenido": informe.contenido,
+                "datos": informe.datos}  # fmt: skip
+
+
+@router.post("/informes", status_code=status.HTTP_201_CREATED)
+def pedir_informe(datos: esquemas.PedidoDeInforme, panel: PanelDeConfiguracion) -> dict:
+    """Un informe de cualquier período, en el momento (con tope por día: usa la IA)."""
+    from app.models import Informe
+    from app.services.informes import generar
+
+    _exigir_plan_pro(panel)
+    inicio, fin = _periodo(panel, datos.desde, datos.hasta)
+    zona = zona_del_negocio(panel.negocio)
+    hoy = datetime.combine(hoy_en_el_negocio(panel.negocio), time(0), tzinfo=zona)
+    with sesion_de_negocio(panel.negocio_id) as s:
+        pedidos_hoy = s.scalar(
+            select(func.count())
+            .select_from(Informe)
+            .where(
+                Informe.negocio_id == panel.negocio_id,
+                Informe.tipo == "a_pedido",
+                Informe.creado_a >= hoy,
+            )
+        )
+        if pedidos_hoy >= MAX_INFORMES_A_PEDIDO_POR_DIA:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "Ya pediste varios informes hoy. Probá mañana.",
+            )
+        informe = generar(s, panel.negocio, "a_pedido", inicio, fin)
+        s.commit()
+        return {**_resumen_de_informe(informe), "contenido": informe.contenido,
+                "datos": informe.datos}  # fmt: skip

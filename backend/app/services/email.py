@@ -239,3 +239,23 @@ def invitacion(negocio: Negocio, para: str, *, link: str, rol: str) -> Email:
         ],
         ("Elegir mi contraseña", link),
     )
+
+
+def informe_listo(negocio: Negocio, para: list[str], informe) -> Email:
+    from app.services.informes import texto_del_periodo
+
+    periodo = texto_del_periodo(informe.tipo, informe.desde, informe.hasta)
+    que = "semanal" if informe.tipo == "semanal" else "mensual"
+    recomendaciones = len(informe.contenido.get("recomendaciones", []))
+    return _armar(
+        negocio,
+        para,
+        f"Tu informe {que}: {periodo}",
+        [
+            _e(informe.contenido["resumen"]),
+            f"Tiene <b>{recomendaciones} recomendaciones</b> para tu complejo."
+            if recomendaciones
+            else "Esta vez no hay recomendaciones nuevas.",
+        ],
+        ("Ver el informe", f"{_agenda(negocio)}/resultados?informe={informe.id}"),
+    )

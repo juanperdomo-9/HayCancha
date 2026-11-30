@@ -13,6 +13,7 @@ import logging
 from app.db import sesion_admin
 from app.services.cobros import reintentar_devoluciones
 from app.services.disponibilidad import ahora
+from app.services.informes import generar_pendientes
 from app.services.mercadopago import renovar_tokens_por_vencer
 from app.services.reservas import vencer_pendientes
 from app.services.turnos_fijos import completar_todos
@@ -25,6 +26,7 @@ def main(
     renovar_tokens: bool | None = None,
     devoluciones: bool | None = None,
     turnos_fijos: bool | None = None,
+    informes: bool | None = None,
 ) -> None:
     with sesion_admin() as session, session.begin():
         vencidas = vencer_pendientes(session)
@@ -46,6 +48,13 @@ def main(
         with sesion_admin() as session:
             creadas = completar_todos(session)
         logger.info("tick: %s reservas de turnos fijos creadas", creadas)
+
+    # Informes semanales y mensuales del Plan Pro (una vez por hora alcanza: se arman los
+    # que falten desde el lunes o el día 1 a las 6).
+    if informes if informes is not None else ahora().minute == 15:
+        with sesion_admin() as session:
+            hechos = generar_pendientes(session)
+        logger.info("tick: %s informes armados", hechos)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ from app.models.cumpleanos import Cumpleanos
 from app.models.deporte import Deporte
 from app.models.foto import Foto
 from app.models.horario import Horario
+from app.models.informe import Informe
 from app.models.interesado import Interesado
 from app.models.negocio import Negocio
 from app.models.pago import Pago
@@ -28,6 +29,7 @@ __all__ = [
     "Deporte",
     "Foto",
     "Horario",
+    "Informe",
     "Interesado",
     "Negocio",
     "Pago",

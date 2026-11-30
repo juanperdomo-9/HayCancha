@@ -1,7 +1,7 @@
 """Panel del dueño, alta de complejos y sesión."""
 
 import uuid
-from datetime import datetime, time
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -400,3 +400,10 @@ class HistorialDeActividad(BaseModel):
     movimientos: list[Movimiento]
     # Para pedir la página siguiente (los más viejos): antes_de=<esto>. None: no hay más.
     siguiente: datetime | None
+
+
+class PedidoDeInforme(BaseModel):
+    """Un informe a pedido: el período, inclusive (por defecto, los últimos 30 días)."""
+
+    desde: date | None = None
+    hasta: date | None = None

@@ -1,11 +1,12 @@
 import { ArrowDownRight, ArrowUpRight, Lock } from 'lucide-react'
 import { useState } from 'react'
-import { useParams } from 'react-router'
+import { useParams, useSearchParams } from 'react-router'
 
 import { mensaje } from '../../api/client'
 import { usePanel, useResultados } from '../../api/panel'
 import { Aviso, Tarjeta } from '../../components/ui/Formulario'
 import { plata } from '../../utils/formato'
+import { AnalisisDelComplejo, InformesDelComplejo } from './Analisis'
 import { EncabezadoSeccion } from './EncabezadoSeccion'
 
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
@@ -24,8 +25,48 @@ function mesesParaElegir() {
 export default function Resultados() {
   const { slug = '' } = useParams()
   const panel = usePanel(slug)
+  const [params, setParams] = useSearchParams()
   if (panel.data && !panel.data.plan_pro) return <SinPlanPro />
-  return <ResultadosDelMes slug={slug} />
+  const informe = params.get('informe')
+  const vista = informe ? 'informes' : (params.get('vista') ?? 'mes')
+  const ir = (nueva: Record<string, string>) => setParams(nueva, { replace: true })
+  return (
+    <div className="grid gap-6">
+      <div className="flex flex-wrap gap-1 rounded-full bg-crema-oscuro p-1 sm:justify-self-start" role="tablist" aria-label="Resultados">
+        {(
+          [
+            ['mes', 'Mes a mes'],
+            ['analisis', 'Análisis'],
+            ['informes', 'Informes'],
+          ] as const
+        ).map(([valor, texto]) => (
+          <button
+            key={valor}
+            type="button"
+            role="tab"
+            aria-selected={vista === valor}
+            onClick={() => ir({ vista: valor })}
+            className="flex-1 rounded-full px-4 py-2 text-sm font-semibold text-gris aria-selected:bg-superficie aria-selected:text-noche aria-selected:shadow-sm"
+          >
+            {texto}
+          </button>
+        ))}
+      </div>
+      {vista === 'mes' && <ResultadosDelMes slug={slug} />}
+      {vista === 'analisis' && (
+        <>
+          <EncabezadoSeccion titulo="Análisis" bajada="Cómo se llena cada cancha y cada horario, comparado con el período anterior, y qué podrías hacer para ganar más." />
+          <AnalisisDelComplejo slug={slug} />
+        </>
+      )}
+      {vista === 'informes' && (
+        <>
+          <EncabezadoSeccion titulo="Informes" bajada="Un resumen de cómo le fue a tu complejo, con lo bueno, lo que se puede mejorar y recomendaciones." />
+          <InformesDelComplejo slug={slug} abierto={informe} onAbrir={(id) => ir(id ? { informe: id } : { vista: 'informes' })} />
+        </>
+      )}
+    </div>
+  )
 }
 
 function SinPlanPro() {
@@ -121,7 +162,7 @@ function ResultadosDelMes({ slug }: { slug: string }) {
   )
 }
 
-function Numero({
+export function Numero({
   titulo,
   valor,
   antes,
@@ -129,6 +170,7 @@ function Numero({
   sufijo = '',
   nota,
   alReves,
+  contra = 'el mes anterior',
 }: {
   titulo: string
   valor: number | string
@@ -137,6 +179,7 @@ function Numero({
   sufijo?: string
   nota?: string
   alReves?: boolean
+  contra?: string
 }) {
   const actual = Number(valor)
   const previo = Number(antes)
@@ -151,17 +194,17 @@ function Numero({
       {cambio !== null && cambio !== 0 ? (
         <span className={`flex items-center gap-0.5 text-[13px] font-semibold ${bueno ? 'text-cesped' : 'text-red-700'}`}>
           {cambio > 0 ? <ArrowUpRight className="size-4" aria-hidden="true" /> : <ArrowDownRight className="size-4" aria-hidden="true" />}
-          {Math.abs(cambio)}% contra el mes anterior
+          {Math.abs(cambio)}% contra {contra}
         </span>
       ) : (
-        <span className="text-[13px] text-gris">{previo ? 'Igual que el mes anterior' : 'Sin datos del mes anterior'}</span>
+        <span className="text-[13px] text-gris">{previo ? `Igual que ${contra}` : `Sin datos de ${contra}`}</span>
       )}
       {nota && <span className="text-[13px] text-gris">{nota}</span>}
     </li>
   )
 }
 
-function Barra({ etiqueta, porcentaje, texto }: { etiqueta: string; porcentaje: number; texto: string }) {
+export function Barra({ etiqueta, porcentaje, texto }: { etiqueta: string; porcentaje: number; texto: string }) {
   return (
     <li className="grid grid-cols-[3.2rem_1fr_auto] items-center gap-3 text-sm">
       <span className="numeros font-semibold">{etiqueta}</span>
