@@ -117,40 +117,42 @@ services:
       - key: VITE_GOOGLE_MAPS_KEY
         sync: false
 
-  # ETAPA 2: descomentar la tarea de cada minuto (no tiene plan gratis). En la etapa 1
-  # no hace falta: las reservas impagas se liberan solas al reservar o al ver la página.
-#   # --- Tarea de cada minuto: vence reservas impagas, reintenta devoluciones y renueva
-#   # los permisos de Mercado Pago. Usa las mismas variables que la API. ---
-#   - type: cron
-#     name: haycancha-tick
-#     runtime: python
-#     region: oregon
-#     plan: starter
-#     schedule: "* * * * *"
-#     rootDir: backend
-#     buildCommand: pip install uv && uv sync --frozen --no-dev
-#     startCommand: uv run --frozen python -m app.jobs.tick
-#     envVars:
-#       - key: PYTHON_VERSION
-#         value: 3.12.11
-#       - key: DATABASE_URL
-#         fromService: { type: web, name: haycancha-api, envVarKey: DATABASE_URL }
-#       - key: DATABASE_URL_ADMIN
-#         fromService: { type: web, name: haycancha-api, envVarKey: DATABASE_URL_ADMIN }
-#       - key: JWT_SECRET
-#         fromService: { type: web, name: haycancha-api, envVarKey: JWT_SECRET }
-#       # ETAPA 2: https://haycanchas.com.ar y https://api.haycanchas.com.ar
-#       - key: FRONTEND_URL
-#         value: https://haycanchas.com.ar
-#       - key: APP_BASE_URL
-#         value: https://api.haycanchas.com.ar
-#       - key: TOKEN_ENCRYPTION_KEY
-#         fromService: { type: web, name: haycancha-api, envVarKey: TOKEN_ENCRYPTION_KEY }
-#       - key: MP_CLIENT_ID
-#         fromService: { type: web, name: haycancha-api, envVarKey: MP_CLIENT_ID }
-#       - key: MP_CLIENT_SECRET
-#         fromService: { type: web, name: haycancha-api, envVarKey: MP_CLIENT_SECRET }
-#       - key: EMAIL_API_KEY
-#         fromService: { type: web, name: haycancha-api, envVarKey: EMAIL_API_KEY }
-#       - key: EMAIL_FROM
-#         value: HayCancha <avisos@haycanchas.com.ar>
+  # --- Tarea de cada minuto: vence reservas impagas, reintenta devoluciones, renueva los
+  # permisos de Mercado Pago, completa las semanas de los turnos fijos y arma los informes.
+  # Usa las mismas variables que la API (no tiene plan gratis: se cobra por uso). ---
+  - type: cron
+    name: haycancha-tick
+    runtime: python
+    region: oregon
+    plan: starter
+    schedule: "* * * * *"
+    rootDir: backend
+    buildCommand: pip install uv && uv sync --frozen --no-dev
+    startCommand: uv run --frozen python -m app.jobs.tick
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.11
+      - key: DATABASE_URL
+        fromService: { type: web, name: haycancha-api, envVarKey: DATABASE_URL }
+      - key: DATABASE_URL_ADMIN
+        fromService: { type: web, name: haycancha-api, envVarKey: DATABASE_URL_ADMIN }
+      - key: JWT_SECRET
+        fromService: { type: web, name: haycancha-api, envVarKey: JWT_SECRET }
+      - key: FRONTEND_URL
+        value: https://haycanchas.com.ar
+      - key: APP_BASE_URL
+        value: https://api.haycanchas.com.ar
+      - key: TOKEN_ENCRYPTION_KEY
+        fromService: { type: web, name: haycancha-api, envVarKey: TOKEN_ENCRYPTION_KEY }
+      - key: MP_CLIENT_ID
+        fromService: { type: web, name: haycancha-api, envVarKey: MP_CLIENT_ID }
+      - key: MP_CLIENT_SECRET
+        fromService: { type: web, name: haycancha-api, envVarKey: MP_CLIENT_SECRET }
+      - key: EMAIL_API_KEY
+        fromService: { type: web, name: haycancha-api, envVarKey: EMAIL_API_KEY }
+      - key: LLM_API_KEY
+        fromService: { type: web, name: haycancha-api, envVarKey: LLM_API_KEY }
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODELO
+        value: openai/gpt-oss-120b
