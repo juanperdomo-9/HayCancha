@@ -251,6 +251,40 @@ class TurnoFijo(BaseModel):
     cancha: str
     cliente: str
     telefono: str
+    activo: bool = True
+    # Baja: cuándo y por qué (complejo, jugador o faltas).
+    baja_a: datetime | None = None
+    motivo_baja: str | None = None
+    # Fechas liberadas por el jugador este mes, faltas sin aviso (desde el alta o la última
+    # reactivación) y fechas reservadas que vienen.
+    liberaciones_mes: int = 0
+    faltas: int = 0
+    proximas: int = 0
+
+
+class CambiosDeTurnoFijo(BaseModel):
+    """Cambiar el titular (nombre y teléfono), la cancha, el día o la hora."""
+
+    nombre: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+        | None
+    ) = None
+    telefono: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=6, max_length=40)] | None
+    ) = None
+    recurso_id: uuid.UUID | None = None
+    dia_semana: Annotated[int, Field(ge=0, le=6)] | None = None
+    desde: time | None = None
+
+
+class FechaDeTurnoFijo(BaseModel):
+    """Una fecha del historial de un turno fijo."""
+
+    id: uuid.UUID
+    inicio: datetime
+    estado: str
+    asistencia: str | None
+    cancelada_por: str | None
 
 
 class TurnoFijoCreado(BaseModel):

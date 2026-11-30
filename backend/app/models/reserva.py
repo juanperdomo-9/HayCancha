@@ -96,6 +96,8 @@ class Reserva(Base):
     # parte del turno ni del saldo, y no se devuelve si cancela el jugador.
     cargo_servicio: Mapped[Decimal] = mapped_column(Numeric(12, 2), server_default="0")
     saldo_cobrado: Mapped[bool] = mapped_column(server_default=text("false"))
+    # Quién la canceló: el jugador (una fecha liberada con aviso), el complejo o el sistema.
+    cancelada_por: Mapped[str | None] = mapped_column(String)
     # Precio si el saldo se paga en efectivo (copia de la franja) y si así se cobró.
     precio_efectivo: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     saldo_en_efectivo: Mapped[bool] = mapped_column(server_default=text("false"))

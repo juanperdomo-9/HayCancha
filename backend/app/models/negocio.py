@@ -59,6 +59,16 @@ class Negocio(Base):
     cargo_dentro_de_sena: Mapped[bool] = mapped_column(server_default=text("false"))
     # No cobra seña: la reserva online queda confirmada al instante (migración 0027).
     sin_sena: Mapped[bool] = mapped_column(server_default=text("false"))
+    # Reglas de los turnos fijos (migración 0030): anticipación para liberar una fecha,
+    # liberaciones por mes y faltas permitidas (0 = sin límite), qué pasa al llegar al
+    # límite de faltas, si el jugador puede pedir un cambio de horario y las condiciones
+    # para recuperar un turno fijo perdido (texto que ve el jugador).
+    tf_horas_para_liberar: Mapped[int] = mapped_column(server_default=text("12"))
+    tf_max_liberaciones_mes: Mapped[int] = mapped_column(server_default=text("2"))
+    tf_max_faltas: Mapped[int] = mapped_column(server_default=text("0"))
+    tf_al_limite: Mapped[str] = mapped_column(String, server_default="avisar")
+    tf_cambio_de_horario: Mapped[bool] = mapped_column(server_default=text("true"))
+    tf_condiciones: Mapped[str | None] = mapped_column(Text)
     # Sin valor por defecto: se acuerda con cada complejo en el alta.
     horas_cancelacion: Mapped[int]
     # Reservas online solo con esta anticipación mínima (0 = sin mínimo, migración 0018).

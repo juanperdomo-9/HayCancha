@@ -18,6 +18,7 @@ import Reservas from './pages/panel/Reservas'
 import Complejo from './pages/public/Complejo'
 import EstadoReserva from './pages/public/EstadoReserva'
 import Inicio from './pages/public/Inicio'
+import TurnoFijo from './pages/public/TurnoFijo'
 import NoEncontrado from './pages/public/NoEncontrado'
 
 const Diseno = lazy(() => import('./pages/dev/Diseno'))
@@ -55,6 +56,7 @@ export default function App() {
       )}
       <Route path="/:slug" element={<Complejo />} />
       <Route path="/:slug/reserva/:id" element={<EstadoReserva />} />
+      <Route path="/:slug/turno-fijo" element={<TurnoFijo />} />
       <Route path="/:slug/r/:codigo" element={<EstadoReserva />} />
       <Route path="*" element={<NoEncontrado />} />
     </Routes>

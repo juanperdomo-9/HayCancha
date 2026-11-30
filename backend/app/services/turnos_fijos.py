@@ -6,10 +6,12 @@ métricas. Liberar un día es cancelar esa reserva; dar de baja el turno fijo ca
 que vienen. La tarea periódica va creando las semanas siguientes.
 """
 
+import hmac
+import unicodedata
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.models import Cliente, Deporte, Negocio, Recurso, Reserva, TurnoFijo
@@ -90,9 +92,11 @@ def generar(
     return resultado
 
 
-def dar_de_baja(session: Session, fijo: TurnoFijo) -> int:
-    """Libera para siempre: cancela las reservas que vienen y no crea más."""
-    fijo.activo = False
+# Quién cancela las fechas que vienen según el motivo de la baja.
+CANCELADA_POR = {"complejo": "complejo", "jugador": "jugador", "faltas": "sistema"}
+
+
+def _cancelar_las_que_vienen(session: Session, fijo: TurnoFijo, por: str) -> int:
     canceladas = session.execute(
         update(Reserva)
         .where(
@@ -101,9 +105,138 @@ def dar_de_baja(session: Session, fijo: TurnoFijo) -> int:
             Reserva.estado == "confirmada",
             Reserva.inicio > ahora(),
         )
-        .values(estado="cancelada")
+        .values(estado="cancelada", cancelada_por=por)
     )
+    session.flush()
     return canceladas.rowcount
+
+
+def dar_de_baja(session: Session, fijo: TurnoFijo, motivo: str = "complejo") -> int:
+    """Libera para siempre: cancela las reservas que vienen y no crea más. Las pasadas
+    quedan como historial."""
+    fijo.activo = False
+    fijo.baja_a, fijo.motivo_baja = ahora(), motivo
+    return _cancelar_las_que_vienen(session, fijo, CANCELADA_POR[motivo])
+
+
+def reactivar(session: Session, negocio: Negocio, fijo: TurnoFijo) -> Generadas:
+    """Vuelve a reservar las semanas que vienen. Las faltas se cuentan de nuevo desde hoy."""
+    fijo.activo = True
+    fijo.baja_a = fijo.motivo_baja = None
+    fijo.faltas_desde = hoy_en_el_negocio(negocio)
+    fijo.generado_hasta = None
+    return generar(session, negocio, fijo)
+
+
+def regenerar(session: Session, negocio: Negocio, fijo: TurnoFijo) -> Generadas:
+    """Después de cambiarle el día, la hora o la cancha: cancela las fechas que vienen (las
+    del horario viejo) y las vuelve a crear con el nuevo."""
+    _cancelar_las_que_vienen(session, fijo, "complejo")
+    fijo.generado_hasta = None
+    return generar(session, negocio, fijo)
+
+
+def _medianoche(dia: date, negocio: Negocio) -> datetime:
+    return datetime.combine(dia, time(0), zona_del_negocio(negocio))
+
+
+def liberaciones_del_mes(session: Session, negocio: Negocio, fijo: TurnoFijo, dia: date) -> int:
+    """Cuántas fechas liberó el jugador en el mes de `dia`."""
+    inicio = dia.replace(day=1)
+    fin = (inicio + timedelta(days=32)).replace(day=1)
+    return session.scalar(
+        select(func.count())
+        .select_from(Reserva)
+        .where(
+            Reserva.negocio_id == negocio.id,
+            Reserva.turno_fijo_id == fijo.id,
+            Reserva.estado == "cancelada",
+            Reserva.cancelada_por == "jugador",
+            Reserva.inicio >= _medianoche(inicio, negocio),
+            Reserva.inicio < _medianoche(fin, negocio),
+        )
+    )
+
+
+def faltas(session: Session, negocio: Negocio, fijo: TurnoFijo) -> int:
+    """Faltas sin aviso desde el alta o la última reactivación."""
+    desde = fijo.faltas_desde or fijo.creado_a.astimezone(zona_del_negocio(negocio)).date()
+    return session.scalar(
+        select(func.count())
+        .select_from(Reserva)
+        .where(
+            Reserva.negocio_id == negocio.id,
+            Reserva.turno_fijo_id == fijo.id,
+            Reserva.asistencia == "no_vino",
+            Reserva.inicio >= _medianoche(desde, negocio),
+        )
+    )
+
+
+def al_marcar_falta(session: Session, negocio: Negocio, fijo: TurnoFijo) -> str | None:
+    """Después de marcar "no vino" en una fecha del turno fijo: si llegó al límite de faltas
+    del complejo, aplica lo que el complejo eligió. Devuelve "dado_de_baja", "aviso" o None
+    (sin commit; el email lo manda quien llama)."""
+    limite = negocio.tf_max_faltas
+    if not limite or not fijo.activo:
+        return None
+    cantidad = faltas(session, negocio, fijo)
+    if cantidad < limite:
+        return None
+    if negocio.tf_al_limite == "dar_de_baja":
+        dar_de_baja(session, fijo, "faltas")
+        return "dado_de_baja"
+    return "aviso" if cantidad == limite else None
+
+
+def _palabras(texto: str) -> list[str]:
+    sin_tildes = unicodedata.normalize("NFKD", texto.lower())
+    letras = "".join(c for c in sin_tildes if not unicodedata.combining(c))
+    return "".join(c if c.isalpha() else " " for c in letras).split()
+
+
+def es_el_titular(nombre_guardado: str, nombre: str, apellido: str) -> bool:
+    """El nombre que escribe el jugador contra el del turno fijo, sin tildes ni mayúsculas:
+    tiene que coincidir el primer nombre y, si el complejo cargó el apellido, también."""
+    guardado = _palabras(nombre_guardado)
+    escrito_nombre, escrito_apellido = _palabras(nombre), _palabras(apellido)
+    if not guardado or not escrito_nombre or escrito_nombre[0] != guardado[0]:
+        return False
+    if len(guardado) > 1:
+        return any(p in guardado[1:] for p in escrito_apellido)
+    return True
+
+
+def identificar(
+    session: Session,
+    negocio: Negocio,
+    *,
+    nombre: str,
+    apellido: str,
+    telefono: str,
+    dia_semana: int,
+    desde: time,
+) -> TurnoFijo | None:
+    """El turno fijo activo de ese teléfono, ese día y esa hora, si el nombre coincide."""
+    from app.services.reservas import normalizar_telefono
+
+    candidatos = session.execute(
+        select(TurnoFijo, Cliente)
+        .join(Cliente, Cliente.id == TurnoFijo.cliente_id)
+        .where(
+            TurnoFijo.negocio_id == negocio.id,
+            TurnoFijo.activo,
+            TurnoFijo.dia_semana == dia_semana,
+            TurnoFijo.desde == desde,
+        )
+    ).all()
+    escrito = normalizar_telefono(telefono)
+    for fijo, cliente in candidatos:
+        if hmac.compare_digest(cliente.telefono, escrito) and es_el_titular(
+            cliente.nombre, nombre, apellido
+        ):
+            return fijo
+    return None
 
 
 def completar_todos(session_admin: Session) -> int:

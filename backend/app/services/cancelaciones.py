@@ -51,6 +51,7 @@ def cancelar(
     *,
     devolver_sena: bool,
     con_cargo: bool = True,
+    por: str | None = None,
 ) -> Pago | None:
     """Cancela la reserva (y sus espejos de canchas combinadas).
 
@@ -59,6 +60,7 @@ def cancelar(
     jugador). La seña en efectivo no la toca: la maneja el dueño en persona."""
     # Los espejos de canchas combinadas los cancela la base (trigger de la migración 0020).
     reserva.estado, reserva.vence_a, reserva.url_pago = "cancelada", None, None
+    reserva.cancelada_por = por
     session.flush()
     pago = pago_aprobado_de(session, negocio, reserva)
     if pago is None or not devolver_sena:
@@ -77,7 +79,12 @@ def cancelar_como_jugador(session: Session, negocio: Negocio, reserva: Reserva) 
         raise CambioNoPermitido("El turno ya empezó: no se puede cancelar.")
     # El cargo de servicio no se le devuelve: ya se pagó la comisión de Mercado Pago.
     return cancelar(
-        session, negocio, reserva, devolver_sena=a_tiempo(negocio, reserva), con_cargo=False
+        session,
+        negocio,
+        reserva,
+        devolver_sena=a_tiempo(negocio, reserva),
+        con_cargo=False,
+        por="jugador",
     )
 
 

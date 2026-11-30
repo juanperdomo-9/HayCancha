@@ -259,3 +259,11 @@ def informe_listo(negocio: Negocio, para: list[str], informe) -> Email:
         ],
         ("Ver el informe", f"{_agenda(negocio)}/resultados?informe={informe.id}"),
     )
+
+
+def aviso(negocio: Negocio, para: list[str], asunto: str, parrafos: list[str],
+          boton: tuple[str, str] | None = None) -> Email:  # fmt: skip
+    """Un aviso simple al dueño. El botón, si no trae link, lleva a la agenda."""
+    if boton and not boton[1]:
+        boton = (boton[0], _agenda(negocio))
+    return _armar(negocio, para, asunto, [_e(p) for p in parrafos], boton)

@@ -280,3 +280,46 @@ export function useSimularPago(slug: string, id: string) {
     onSuccess: (reserva) => cliente.setQueriesData({ queryKey: ['reserva-publica', slug] }, (vieja?: ReservaPublica) => (vieja?.id === reserva.id ? reserva : vieja)),
   })
 }
+
+// --- Turno fijo: el jugador lo gestiona solo ---
+
+export type MiTurnoFijo = {
+  token: string
+  titular: string
+  cancha: string
+  deporte: string
+  dia_semana: number
+  hora: string
+  activo: boolean
+  proximas: { id: string; inicio: string; puede_liberar: boolean; motivo: string | null }[]
+  liberaciones_mes: number
+  max_liberaciones_mes: number
+  horas_para_liberar: number
+  cambio_de_horario: boolean
+  condiciones: string | null
+}
+
+export type IdentificacionTurnoFijo = { nombre: string; apellido: string; telefono: string; dia_semana: number; hora: string }
+
+const turnoFijo = (slug: string, accion: string) => `/publico/complejos/${encodeURIComponent(slug)}/turnos-fijos/${accion}`
+
+export function useIdentificarTurnoFijo(slug: string) {
+  return useMutation({ mutationFn: (datos: IdentificacionTurnoFijo) => enviar<MiTurnoFijo>(turnoFijo(slug, 'identificar'), 'POST', datos) })
+}
+
+export function useLiberarFechaFija(slug: string) {
+  return useMutation({
+    mutationFn: (datos: { token: string; reserva_id: string }) => enviar<MiTurnoFijo>(turnoFijo(slug, 'liberar'), 'POST', datos),
+  })
+}
+
+export function useBajaTurnoFijo(slug: string) {
+  return useMutation({ mutationFn: (token: string) => enviar<MiTurnoFijo>(turnoFijo(slug, 'baja'), 'POST', { token }) })
+}
+
+export function usePedirCambioFijo(slug: string) {
+  return useMutation({
+    mutationFn: (datos: { token: string; dia_semana: number; hora: string; comentario: string }) =>
+      enviar<{ mensaje: string }>(turnoFijo(slug, 'pedir-cambio'), 'POST', datos),
+  })
+}

@@ -20,12 +20,14 @@ from app.routers import (
     panel,
     publico,
     reservas_online,
+    turnos_fijos_publico,
     webhooks,
 )
 
 app = FastAPI(title="HayCanchas")
 app.include_router(publico.router)
 app.include_router(reservas_online.router)
+app.include_router(turnos_fijos_publico.router)
 app.include_router(auth.router)
 app.include_router(panel.router)
 app.include_router(agenda.router)

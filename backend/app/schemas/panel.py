@@ -74,6 +74,13 @@ class Configuracion(BaseModel):
     cargo_servicio_pct: Decimal = Decimal("0")
     cargo_dentro_de_sena: bool = False
     sin_sena: bool = False
+    # Reglas de los turnos fijos.
+    tf_horas_para_liberar: int = 12
+    tf_max_liberaciones_mes: int = 2
+    tf_max_faltas: int = 0
+    tf_al_limite: Literal["avisar", "dar_de_baja"] = "avisar"
+    tf_cambio_de_horario: bool = True
+    tf_condiciones: str | None = None
     horas_cancelacion: int
     horas_anticipacion: int = 0
     minutos_para_pagar: int
@@ -111,6 +118,12 @@ class CambiosDeConfiguracion(BaseModel):
     cargo_servicio_pct: Annotated[Decimal, Field(ge=0, le=30, decimal_places=2)] | None = None
     cargo_dentro_de_sena: bool | None = None
     sin_sena: bool | None = None
+    tf_horas_para_liberar: Annotated[int, Field(ge=0, le=24 * 14)] | None = None
+    tf_max_liberaciones_mes: Annotated[int, Field(ge=0, le=31)] | None = None
+    tf_max_faltas: Annotated[int, Field(ge=0, le=31)] | None = None
+    tf_al_limite: Literal["avisar", "dar_de_baja"] | None = None
+    tf_cambio_de_horario: bool | None = None
+    tf_condiciones: TextoOpcional | None = None
     horas_cancelacion: Annotated[int, Field(ge=0, le=24 * 30)] | None = None
     horas_anticipacion: Annotated[int, Field(ge=0, le=72)] | None = None
     minutos_para_pagar: Annotated[int, Field(ge=1, le=120)] | None = None

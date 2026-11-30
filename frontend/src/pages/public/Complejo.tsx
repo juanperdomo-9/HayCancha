@@ -1,7 +1,7 @@
 import { Cake, MessageCircle } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 
 import { ErrorApi } from '../../api/client'
 import { type ComplejoDetalle, type CumpleanosPublico, useComplejo, useDisponibilidad } from '../../api/publico'
@@ -311,6 +311,9 @@ function PaginaComplejo({ complejo }: { complejo: ComplejoDetalle }) {
           </p>
             </>
           )}
+          <Link to={`/${complejo.slug}/turno-fijo`} className="mt-3 inline-block font-semibold text-complejo-texto underline-offset-2 hover:underline">
+            ¿Tenés turno fijo? Liberá una fecha o dalo de baja acá
+          </Link>
         </div>
       </section>
 

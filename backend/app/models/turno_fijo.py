@@ -1,11 +1,13 @@
 import uuid
-from datetime import date, time
+from datetime import date, datetime, time
 
 from sqlalchemy import (
     CheckConstraint,
+    DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     SmallInteger,
+    String,
     UniqueConstraint,
     text,
 )
@@ -46,4 +48,9 @@ class TurnoFijo(Base):
     activo: Mapped[bool] = mapped_column(server_default=text("true"))
     # Hasta qué fecha ya se crearon las reservas.
     generado_hasta: Mapped[date | None]
+    # Baja: cuándo y por qué (complejo, jugador o faltas). Las faltas se cuentan desde
+    # faltas_desde (el alta o la última reactivación).
+    baja_a: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    motivo_baja: Mapped[str | None] = mapped_column(String)
+    faltas_desde: Mapped[date | None]
     creado_a: Mapped[CreadoA]

@@ -8,8 +8,8 @@ import uuid
 from datetime import date, timedelta
 from decimal import Decimal
 
-from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, BackgroundTasks, HTTPException, status
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -334,7 +334,10 @@ def ver_reserva(reserva_id: uuid.UUID, panel: PanelActual) -> esquemas.ReservaDe
 
 @router.patch("/reservas/{reserva_id}")
 def cambiar_reserva(
-    reserva_id: uuid.UUID, cambios: esquemas.CambiosDeReserva, panel: PanelActual
+    reserva_id: uuid.UUID,
+    cambios: esquemas.CambiosDeReserva,
+    panel: PanelActual,
+    tareas: BackgroundTasks,
 ) -> esquemas.ReservaDetalle:
     """Marcar si vino o no vino, y si el saldo se cobró en la cancha."""
     with sesion_de_negocio(panel.negocio_id) as s:
@@ -366,8 +369,54 @@ def cambiar_reserva(
         for campo, valor in valores.items():
             setattr(reserva, campo, valor)
         _registrar_cambios(s, panel, reserva, antes)
+        if (
+            reserva.asistencia == "no_vino"
+            and antes["asistencia"] != "no_vino"
+            and reserva.turno_fijo_id is not None
+        ):
+            _falta_de_turno_fijo(s, panel, reserva, tareas)
         s.commit()
         return _detalle(s, panel.negocio, reserva)
+
+
+def _falta_de_turno_fijo(s: Session, panel, reserva: Reserva, tareas: BackgroundTasks) -> None:
+    """Si con esta falta el turno fijo llegó al límite del complejo, se aplica la regla
+    (avisar o darlo de baja) y se le avisa al dueño."""
+    from app.services import avisos
+    from app.services.turnos_fijos import al_marcar_falta, faltas
+
+    fijo = s.get(TurnoFijo, reserva.turno_fijo_id)
+    consecuencia = al_marcar_falta(s, panel.negocio, fijo)
+    if consecuencia is None:
+        return
+    cliente = s.get(Cliente, fijo.cliente_id)
+    cantidad = faltas(s, panel.negocio, fijo)
+    turno = f"{DIAS[fijo.dia_semana]} a las {fijo.desde:%H:%M}"
+    if consecuencia == "dado_de_baja":
+        texto = (
+            f"Se dio de baja el turno fijo de {cliente.nombre} ({turno}) por llegar a "
+            f"{cantidad} faltas sin aviso"
+        )
+    else:
+        texto = f"El turno fijo de {cliente.nombre} ({turno}) llegó a {cantidad} faltas sin aviso"
+    actividad.registrar(
+        s,
+        panel.negocio_id,
+        actividad.SISTEMA,
+        "turnos_fijos",
+        "turno_fijo_"
+        + ("baja_por_faltas" if consecuencia == "dado_de_baja" else "limite_de_faltas"),
+        texto,
+        recurso_id=fijo.recurso_id,
+        entidad="turno_fijo",
+        entidad_id=fijo.id,
+    )
+    detalle = (
+        "Se liberaron las fechas que venían. Si querés, lo podés reactivar desde Agenda → Fijos."
+        if consecuencia == "dado_de_baja"
+        else "Según tus reglas, solo te avisamos: el turno fijo sigue activo."
+    )
+    tareas.add_task(avisos.turno_fijo, panel.negocio_id, texto + ".", [detalle])
 
 
 def _registrar_cambios(s: Session, panel, reserva: Reserva, antes: dict) -> None:
@@ -460,7 +509,9 @@ def cancelar_reserva(
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "Esa reserva ya no está activa."
             )
-        pago = cancelar(s, panel.negocio, reserva, devolver_sena=datos.devolver_sena)
+        pago = cancelar(
+            s, panel.negocio, reserva, devolver_sena=datos.devolver_sena, por="complejo"
+        )
         bloqueo = reserva.cliente_id is None
         texto = (
             "Levantó el bloqueo de " if bloqueo else "Canceló la reserva de "
@@ -737,8 +788,27 @@ def _describir_bloqueo_fijo(b: BloqueoFijo, canchas: dict[uuid.UUID, str]) -> st
 # --- Turnos fijos de juego (un cliente que juega todas las semanas) ---
 
 
-def _turno_fijo(s: Session, fijo: TurnoFijo, canchas: dict[uuid.UUID, str]) -> esquemas.TurnoFijo:
+def _turno_fijo(
+    s: Session, fijo: TurnoFijo, canchas: dict[uuid.UUID, str], negocio=None
+) -> esquemas.TurnoFijo:
+    from app.services.turnos_fijos import faltas, liberaciones_del_mes
+
     cliente = s.get(Cliente, fijo.cliente_id)
+    numeros = {}
+    if negocio is not None:
+        numeros = {
+            "liberaciones_mes": liberaciones_del_mes(s, negocio, fijo, hoy_en_el_negocio(negocio)),
+            "faltas": faltas(s, negocio, fijo),
+            "proximas": s.scalar(
+                select(func.count())
+                .select_from(Reserva)
+                .where(
+                    Reserva.turno_fijo_id == fijo.id,
+                    Reserva.estado == "confirmada",
+                    Reserva.inicio > ahora(),
+                )
+            ),
+        }
     return esquemas.TurnoFijo(
         id=fijo.id,
         dia_semana=fijo.dia_semana,
@@ -747,19 +817,184 @@ def _turno_fijo(s: Session, fijo: TurnoFijo, canchas: dict[uuid.UUID, str]) -> e
         cancha=canchas.get(fijo.recurso_id, ""),
         cliente=cliente.nombre,
         telefono=cliente.telefono,
+        activo=fijo.activo,
+        baja_a=fijo.baja_a,
+        motivo_baja=fijo.motivo_baja,
+        **numeros,
     )
 
 
 @router.get("/turnos-fijos")
-def ver_turnos_fijos(panel: PanelActual) -> list[esquemas.TurnoFijo]:
+def ver_turnos_fijos(panel: PanelActual, todos: bool = False) -> list[esquemas.TurnoFijo]:
+    """Los activos (con todos=true, también los dados de baja)."""
     with sesion_de_negocio(panel.negocio_id) as s:
         canchas = _nombres_de_canchas(s, panel.negocio_id)
+        condiciones = [TurnoFijo.negocio_id == panel.negocio_id]
+        if not todos:
+            condiciones.append(TurnoFijo.activo)
         filas = s.scalars(
             select(TurnoFijo)
-            .where(TurnoFijo.negocio_id == panel.negocio_id, TurnoFijo.activo)
-            .order_by(TurnoFijo.dia_semana, TurnoFijo.desde)
+            .where(*condiciones)
+            .order_by(TurnoFijo.activo.desc(), TurnoFijo.dia_semana, TurnoFijo.desde)
         )
-        return [_turno_fijo(s, f, canchas) for f in filas]
+        return [_turno_fijo(s, f, canchas, panel.negocio) for f in filas]
+
+
+def _buscar_turno_fijo(s: Session, panel, turno_fijo_id: uuid.UUID) -> TurnoFijo:
+    fijo = s.scalar(
+        select(TurnoFijo).where(
+            TurnoFijo.id == turno_fijo_id, TurnoFijo.negocio_id == panel.negocio_id
+        )
+    )
+    if fijo is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontramos ese turno fijo.")
+    return fijo
+
+
+def _texto_de_fijo(fijo: TurnoFijo, canchas: dict[uuid.UUID, str]) -> str:
+    return f"{DIAS[fijo.dia_semana]} a las {fijo.desde:%H:%M}, {canchas.get(fijo.recurso_id, '')}"
+
+
+@router.patch("/turnos-fijos/{turno_fijo_id}")
+def cambiar_turno_fijo(
+    turno_fijo_id: uuid.UUID, cambios: esquemas.CambiosDeTurnoFijo, panel: PanelActual
+) -> esquemas.TurnoFijoCreado:
+    """Cambiar el titular (las fechas que vienen pasan a su nombre) o el día, la hora o la
+    cancha (se liberan las fechas viejas y se reservan las nuevas)."""
+    from app.services.turnos_fijos import Generadas, inicio_en, regenerar
+
+    with sesion_de_negocio(panel.negocio_id) as s:
+        fijo = _buscar_turno_fijo(s, panel, turno_fijo_id)
+        canchas = _nombres_de_canchas(s, panel.negocio_id)
+        cliente = s.get(Cliente, fijo.cliente_id)
+        antes = {
+            "titular": cliente.nombre,
+            "telefono": cliente.telefono,
+            "turno": _texto_de_fijo(fijo, canchas),
+        }
+        if cambios.nombre is not None or cambios.telefono is not None:
+            nombre = cambios.nombre or cliente.nombre
+            telefono = cambios.telefono or cliente.telefono
+            nuevo_id = buscar_o_crear_cliente(s, panel.negocio_id, DatosCliente(nombre, telefono))
+            nuevo = s.get(Cliente, nuevo_id)
+            nuevo.nombre = nombre
+            if nuevo_id != fijo.cliente_id:
+                fijo.cliente_id = nuevo_id
+                s.execute(
+                    update(Reserva)
+                    .where(
+                        Reserva.turno_fijo_id == fijo.id,
+                        Reserva.estado == "confirmada",
+                        Reserva.inicio > ahora(),
+                    )
+                    .values(cliente_id=nuevo_id)
+                )
+        resultado = Generadas()
+        horario = {
+            k: v
+            for k, v in cambios.model_dump(exclude_unset=True).items()
+            if k in ("recurso_id", "dia_semana", "desde") and v is not None
+        }
+        if horario and any(getattr(fijo, k) != v for k, v in horario.items()):
+            cancha, _ = _cancha(s, panel, horario.get("recurso_id", fijo.recurso_id))
+            dia = horario.get("dia_semana", fijo.dia_semana)
+            desde = horario.get("desde", fijo.desde)
+            hoy = hoy_en_el_negocio(panel.negocio)
+            proximo = hoy + timedelta(days=(dia - hoy.weekday()) % 7)
+            if not any(
+                inicio_en(s, panel.negocio, cancha, proximo + timedelta(weeks=i), desde)
+                for i in range(2)
+            ):
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    "Esa hora no es un turno de esa cancha ese día. Revisá los horarios.",
+                )
+            fijo.recurso_id, fijo.dia_semana, fijo.desde = cancha.id, dia, desde
+            if fijo.activo:
+                resultado = regenerar(s, panel.negocio, fijo)
+        s.flush()
+        cliente = s.get(Cliente, fijo.cliente_id)
+        despues = {
+            "titular": cliente.nombre,
+            "telefono": cliente.telefono,
+            "turno": _texto_de_fijo(fijo, canchas),
+        }
+        if antes != despues:
+            actividad.registrar(
+                s,
+                panel.negocio_id,
+                actividad.del_panel(panel),
+                "turnos_fijos",
+                "turno_fijo_cambiado",
+                f"Cambió el turno fijo de {antes['titular']}",
+                recurso_id=fijo.recurso_id,
+                entidad="turno_fijo",
+                entidad_id=fijo.id,
+                antes=antes,
+                despues=despues,
+            )
+        s.commit()
+        return esquemas.TurnoFijoCreado(
+            turno_fijo=_turno_fijo(s, fijo, canchas, panel.negocio),
+            creadas=resultado.creadas,
+            omitidas=resultado.omitidas,
+        )
+
+
+@router.post("/turnos-fijos/{turno_fijo_id}/reactivar")
+def reactivar_turno_fijo(turno_fijo_id: uuid.UUID, panel: PanelActual) -> esquemas.TurnoFijoCreado:
+    """Recuperar un turno fijo dado de baja: se vuelven a reservar las semanas que vienen."""
+    from app.services.turnos_fijos import reactivar
+
+    with sesion_de_negocio(panel.negocio_id) as s:
+        fijo = _buscar_turno_fijo(s, panel, turno_fijo_id)
+        if fijo.activo:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Ese turno fijo ya está activo.")
+        resultado = reactivar(s, panel.negocio, fijo)
+        canchas = _nombres_de_canchas(s, panel.negocio_id)
+        cliente = s.get(Cliente, fijo.cliente_id)
+        actividad.registrar(
+            s,
+            panel.negocio_id,
+            actividad.del_panel(panel),
+            "turnos_fijos",
+            "turno_fijo_reactivado",
+            f"Reactivó el turno fijo de {cliente.nombre}: {_texto_de_fijo(fijo, canchas)}",
+            recurso_id=fijo.recurso_id,
+            entidad="turno_fijo",
+            entidad_id=fijo.id,
+        )
+        s.commit()
+        return esquemas.TurnoFijoCreado(
+            turno_fijo=_turno_fijo(s, fijo, canchas, panel.negocio),
+            creadas=resultado.creadas,
+            omitidas=resultado.omitidas,
+        )
+
+
+@router.get("/turnos-fijos/{turno_fijo_id}/historial")
+def historial_de_turno_fijo(
+    turno_fijo_id: uuid.UUID, panel: PanelActual
+) -> list[esquemas.FechaDeTurnoFijo]:
+    """Todas sus fechas: jugadas, liberadas por el jugador, faltas y las que vienen."""
+    with sesion_de_negocio(panel.negocio_id) as s:
+        fijo = _buscar_turno_fijo(s, panel, turno_fijo_id)
+        filas = s.scalars(
+            select(Reserva)
+            .where(Reserva.turno_fijo_id == fijo.id)
+            .order_by(Reserva.inicio.desc())
+            .limit(120)
+        )
+        return [
+            esquemas.FechaDeTurnoFijo(
+                id=r.id,
+                inicio=r.inicio,
+                estado=r.estado,
+                asistencia=r.asistencia,
+                cancelada_por=r.cancelada_por,
+            )
+            for r in filas
+        ]
 
 
 @router.post("/turnos-fijos", status_code=status.HTTP_201_CREATED)
@@ -812,7 +1047,9 @@ def crear_turno_fijo(
         )
         s.commit()
         return esquemas.TurnoFijoCreado(
-            turno_fijo=_turno_fijo(s, fijo, _nombres_de_canchas(s, panel.negocio_id)),
+            turno_fijo=_turno_fijo(
+                s, fijo, _nombres_de_canchas(s, panel.negocio_id), panel.negocio
+            ),
             creadas=resultado.creadas,
             omitidas=resultado.omitidas,
         )
@@ -831,7 +1068,7 @@ def liberar_turno_fijo(turno_fijo_id: uuid.UUID, panel: PanelActual) -> None:
         )
         if fijo is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontramos ese turno fijo.")
-        dar_de_baja(s, fijo)
+        dar_de_baja(s, fijo, "complejo")
         cliente = s.get(Cliente, fijo.cliente_id)
         actividad.registrar(
             s,

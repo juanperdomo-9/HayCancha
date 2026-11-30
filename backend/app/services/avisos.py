@@ -107,3 +107,13 @@ def devolucion_pendiente(negocio_id: uuid.UUID, pago_id: uuid.UUID) -> None:
                 monto=pago.monto,
             )
         )
+
+
+@_sin_romper
+def turno_fijo(negocio_id: uuid.UUID, titulo: str, parrafos: list[str]) -> None:
+    """Novedades de un turno fijo para el dueño (una fecha liberada, una baja, las faltas)."""
+    with sesion_de_negocio(negocio_id) as s:
+        negocio = s.get(Negocio, negocio_id)
+        para = email.emails_de_duenos(s, negocio_id)
+        if para:
+            email.enviar(email.aviso(negocio, para, titulo, parrafos, ("Ver los turnos fijos", "")))
