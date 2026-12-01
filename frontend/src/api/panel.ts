@@ -50,6 +50,13 @@ export type Configuracion = {
   cargo_dentro_de_sena?: boolean
   /** No cobra seña: la reserva online queda confirmada al instante. */
   sin_sena?: boolean
+  /** Reglas de los turnos fijos (0: sin límite). */
+  tf_horas_para_liberar?: number
+  tf_max_liberaciones_mes?: number
+  tf_max_faltas?: number
+  tf_al_limite?: 'avisar' | 'dar_de_baja'
+  tf_cambio_de_horario?: boolean
+  tf_condiciones?: string | null
   horas_cancelacion: number
   horas_anticipacion: number
   minutos_para_pagar: number

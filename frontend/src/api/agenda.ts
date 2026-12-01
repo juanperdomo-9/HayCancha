@@ -216,7 +216,27 @@ export type BloqueoFijo = {
   motivo: string
 }
 
-export type TurnoFijo = { id: string; dia_semana: number; desde: string; recurso_id: string; cancha: string; cliente: string; telefono: string }
+export type TurnoFijo = {
+  id: string
+  dia_semana: number
+  desde: string
+  recurso_id: string
+  cancha: string
+  cliente: string
+  telefono: string
+  activo: boolean
+  baja_a: string | null
+  /** Por qué se dio de baja: el complejo, el jugador o por faltas. */
+  motivo_baja: 'complejo' | 'jugador' | 'faltas' | null
+  /** Fechas que liberó el jugador este mes, faltas sin aviso y fechas que vienen. */
+  liberaciones_mes: number
+  faltas: number
+  proximas: number
+}
+
+export type CambiosDeTurnoFijo = { nombre?: string; telefono?: string; recurso_id?: string; dia_semana?: number; desde?: string }
+
+export type FechaDeTurnoFijo = { id: string; inicio: string; estado: string; asistencia: 'vino' | 'no_vino' | null; cancelada_por: 'jugador' | 'complejo' | 'sistema' | null }
 
 export type NuevoTurnoFijo = {
   recurso_id: string
@@ -229,7 +249,43 @@ export type NuevoTurnoFijo = {
 }
 
 export function useTurnosFijos(slug: string) {
-  return useQuery({ queryKey: ['panel', slug, 'turnos-fijos'], queryFn: () => pedir<TurnoFijo[]>(`${base(slug)}/turnos-fijos`) })
+  // Con los dados de baja, para poder reactivarlos.
+  return useQuery({ queryKey: ['panel', slug, 'turnos-fijos'], queryFn: () => pedir<TurnoFijo[]>(`${base(slug)}/turnos-fijos?todos=true`) })
+}
+
+type TurnoFijoGuardado = { turno_fijo: TurnoFijo; creadas: number; omitidas: string[] }
+
+export function useCambiarTurnoFijo(slug: string) {
+  const refrescar = useRefrescar(slug)
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...cambios }: CambiosDeTurnoFijo & { id: string }) =>
+      enviar<TurnoFijoGuardado>(`${base(slug)}/turnos-fijos/${id}`, 'PATCH', cambios),
+    onSuccess: () => {
+      refrescar()
+      cliente.invalidateQueries({ queryKey: ['panel', slug, 'turnos-fijos'] })
+    },
+  })
+}
+
+export function useReactivarTurnoFijo(slug: string) {
+  const refrescar = useRefrescar(slug)
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => enviar<TurnoFijoGuardado>(`${base(slug)}/turnos-fijos/${id}/reactivar`, 'POST', {}),
+    onSuccess: () => {
+      refrescar()
+      cliente.invalidateQueries({ queryKey: ['panel', slug, 'turnos-fijos'] })
+    },
+  })
+}
+
+export function useHistorialTurnoFijo(slug: string, id: string | null) {
+  return useQuery({
+    queryKey: ['panel', slug, 'turnos-fijos', id, 'historial'],
+    queryFn: () => pedir<FechaDeTurnoFijo[]>(`${base(slug)}/turnos-fijos/${id}/historial`),
+    enabled: Boolean(id),
+  })
 }
 
 export function useCrearTurnoFijo(slug: string) {

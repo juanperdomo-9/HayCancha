@@ -19,6 +19,7 @@ import { TemaComplejo } from '../../theme/TemaComplejo'
 import NoEncontrado from './NoEncontrado'
 
 const DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados', 'domingos']
+const DIA = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
 const campo =
   'w-full rounded-[10px] border-[1.5px] border-borde bg-superficie px-3 py-2.5 text-[16px] text-tinta focus:border-complejo focus:outline-none'
 const boton = 'rounded-xl bg-complejo px-4 py-3 font-bold text-complejo-sobre transition hover:brightness-105 active:scale-[.98] disabled:opacity-60'
@@ -121,7 +122,7 @@ function Identificarse({ slug, vencido, onListo }: { slug: string; vencido: bool
               <select id={id} value={datos.dia_semana} onChange={(e) => setDatos({ ...datos, dia_semana: Number(e.target.value) })} className={campo}>
                 {DIAS.map((d, i) => (
                   <option key={d} value={i}>
-                    {d.charAt(0).toUpperCase() + d.slice(1)}
+                    {DIA[i]}
                   </option>
                 ))}
               </select>
@@ -309,7 +310,7 @@ function PedirCambio({ slug, token, onFallo }: { slug: string; token: string; on
                 <select id={id} value={datos.dia_semana} onChange={(e) => setDatos({ ...datos, dia_semana: Number(e.target.value) })} className={campo}>
                   {DIAS.map((d, i) => (
                     <option key={d} value={i}>
-                      {d.charAt(0).toUpperCase() + d.slice(1)}
+                      {DIA[i]}
                     </option>
                   ))}
                 </select>

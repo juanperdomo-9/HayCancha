@@ -37,6 +37,12 @@ function FormularioReservas({ slug, configuracion: c }: { slug: string; configur
     cargo_servicio_pct: String(Number(c.cargo_servicio_pct ?? 0)),
     cargo_dentro_de_sena: Boolean(c.cargo_dentro_de_sena),
     sin_sena: Boolean(c.sin_sena),
+    tf_horas_para_liberar: String(c.tf_horas_para_liberar ?? 12),
+    tf_max_liberaciones_mes: String(c.tf_max_liberaciones_mes ?? 2),
+    tf_max_faltas: String(c.tf_max_faltas ?? 0),
+    tf_al_limite: c.tf_al_limite ?? 'avisar',
+    tf_cambio_de_horario: c.tf_cambio_de_horario ?? true,
+    tf_condiciones: c.tf_condiciones ?? '',
     horas_cancelacion: String(c.horas_cancelacion),
     horas_anticipacion: String(c.horas_anticipacion ?? 0),
     minutos_para_pagar: String(c.minutos_para_pagar),
@@ -60,6 +66,12 @@ function FormularioReservas({ slug, configuracion: c }: { slug: string; configur
         cargo_servicio_pct: datos.cargo_servicio_pct || '0',
         cargo_dentro_de_sena: datos.cargo_dentro_de_sena,
         sin_sena: datos.sin_sena,
+        tf_horas_para_liberar: Number(datos.tf_horas_para_liberar || 0),
+        tf_max_liberaciones_mes: Number(datos.tf_max_liberaciones_mes || 0),
+        tf_max_faltas: Number(datos.tf_max_faltas || 0),
+        tf_al_limite: datos.tf_al_limite,
+        tf_cambio_de_horario: datos.tf_cambio_de_horario,
+        tf_condiciones: datos.tf_condiciones.trim() || null,
         horas_cancelacion: Number(datos.horas_cancelacion),
         horas_anticipacion: Number(datos.horas_anticipacion || 0),
         minutos_para_pagar: Number(datos.minutos_para_pagar),
@@ -191,6 +203,85 @@ function FormularioReservas({ slug, configuracion: c }: { slug: string; configur
         )}
       </Tarjeta>
       )}
+      <Tarjeta
+        titulo="Turnos fijos"
+        descripcion="Los jugadores con turno fijo liberan una fecha o lo dejan solos desde tu página. Acá ponés las reglas."
+      >
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Campo
+            etiqueta="Horas de anticipación para liberar una fecha"
+            type="number"
+            min={0}
+            inputMode="numeric"
+            value={datos.tf_horas_para_liberar}
+            onChange={(e) => setDatos({ ...datos, tf_horas_para_liberar: e.target.value })}
+          />
+          <Campo
+            etiqueta="Fechas que puede liberar por mes"
+            ayuda="0: sin límite"
+            type="number"
+            min={0}
+            inputMode="numeric"
+            value={datos.tf_max_liberaciones_mes}
+            onChange={(e) => setDatos({ ...datos, tf_max_liberaciones_mes: e.target.value })}
+          />
+          <Campo
+            etiqueta="Faltas sin aviso permitidas"
+            ayuda="0: sin límite"
+            type="number"
+            min={0}
+            inputMode="numeric"
+            value={datos.tf_max_faltas}
+            onChange={(e) => setDatos({ ...datos, tf_max_faltas: e.target.value })}
+          />
+        </div>
+        {Number(datos.tf_max_faltas) > 0 && (
+          <fieldset className="mt-4 grid gap-2">
+            <legend className="mb-1.5 text-[13px] font-semibold">Si llega a {datos.tf_max_faltas} {Number(datos.tf_max_faltas) === 1 ? 'falta' : 'faltas'}</legend>
+            {(
+              [
+                ['avisar', 'Avisarme por email', 'El turno fijo sigue activo y vos decidís.'],
+                ['dar_de_baja', 'Darle de baja el turno fijo', 'Se liberan las fechas que vienen. Lo podés reactivar desde Agenda → Fijos.'],
+              ] as const
+            ).map(([valor, titulo, texto]) => (
+              <label key={valor} className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-superficie px-3.5 py-2.5 ring-1 ring-linea has-checked:ring-2 has-checked:ring-complejo">
+                <input
+                  type="radio"
+                  name="tf_al_limite"
+                  checked={datos.tf_al_limite === valor}
+                  onChange={() => setDatos({ ...datos, tf_al_limite: valor })}
+                  className="mt-1 accent-[var(--complejo)]"
+                />
+                <span>
+                  <b className="block">{titulo}</b>
+                  <span className="text-sm text-gris">{texto}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <label className="mt-4 flex cursor-pointer items-start gap-2.5">
+          <input
+            type="checkbox"
+            checked={datos.tf_cambio_de_horario}
+            onChange={(e) => setDatos({ ...datos, tf_cambio_de_horario: e.target.checked })}
+            className="mt-1 size-4 accent-[var(--complejo)]"
+          />
+          <span>
+            <b className="block">El jugador puede pedir un cambio de día u horario</b>
+            <span className="text-sm text-gris">Te llega por email y vos decidís si lo cambiás.</span>
+          </span>
+        </label>
+        <div className="mt-4">
+          <Campo
+            etiqueta="Condiciones para recuperar un turno fijo (opcional)"
+            ayuda="Lo ve el jugador antes de dejarlo. Por ejemplo: «Si lo dejás, queda para el primero que lo pida»."
+            maxLength={200}
+            value={datos.tf_condiciones}
+            onChange={(e) => setDatos({ ...datos, tf_condiciones: e.target.value })}
+          />
+        </div>
+      </Tarjeta>
       <Tarjeta titulo="Cancelación y pago">
         <div className="grid gap-4 sm:grid-cols-2">
           <Campo

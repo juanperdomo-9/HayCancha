@@ -7,11 +7,10 @@ import {
   useBorrarBloqueoFijo,
   useCrearBloqueoFijo,
   useCrearTurnoFijo,
-  useLiberarTurnoFijo,
-  useTurnosFijos,
 } from '../../api/agenda'
 import { mensaje } from '../../api/client'
 import { Aviso, Boton } from '../ui/Formulario'
+import { TurnosFijosLista } from './TurnosFijosLista'
 
 const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
 const HORAS = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`)
@@ -28,9 +27,7 @@ export function BloqueosFijos({ slug, canchas, onCerrar }: { slug: string; canch
   // Un bloqueo (escuelita, mantenimiento) o un turno fijo de juego (un cliente que juega
   // todas las semanas: crea reservas de verdad y suma a las métricas).
   const [tipo, setTipo] = useState<'bloqueo' | 'juego'>('juego')
-  const turnos = useTurnosFijos(slug)
   const crearTurno = useCrearTurnoFijo(slug)
-  const liberar = useLiberarTurnoFijo(slug)
   const [jugador, setJugador] = useState({ nombre: '', telefono: '', sena: false, monto: '' })
 
   function agregarTurno(e: FormEvent) {
@@ -217,34 +214,9 @@ export function BloqueosFijos({ slug, canchas, onCerrar }: { slug: string; canch
       )}
       {tipo === 'bloqueo' && datos.desde === datos.hasta && <p className="text-sm text-gris">Elegí un horario de inicio y uno de fin distintos.</p>}
       {aviso && <Aviso tipo={aviso.includes('Ojo') ? 'info' : 'ok'}>{aviso}</Aviso>}
-      {(crear.error || borrar.error || crearTurno.error || liberar.error) && <Aviso>{mensaje(crear.error ?? borrar.error ?? crearTurno.error ?? liberar.error)}</Aviso>}
+      {(crear.error || borrar.error || crearTurno.error) && <Aviso>{mensaje(crear.error ?? borrar.error ?? crearTurno.error)}</Aviso>}
 
-      <div className="grid gap-2">
-        <b className="text-sm">Turnos fijos de juego</b>
-        {turnos.data?.length === 0 && <p className="text-sm text-gris">Todavía no hay turnos fijos.</p>}
-        <ul className="grid gap-2">
-          {turnos.data?.map((t) => (
-            <li key={t.id} className="flex items-center justify-between gap-3 rounded-xl bg-superficie px-3.5 py-2.5 ring-1 ring-linea">
-              <span className="min-w-0">
-                <b>
-                  Todos los {DIAS[t.dia_semana].toLowerCase()} · {corta(t.desde)}
-                </b>
-                <span className="block truncate text-sm text-gris">
-                  {t.cancha} · {t.cliente} · {t.telefono}
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => window.confirm(`¿Liberar para siempre el turno de ${t.cliente}? Se liberan las fechas que vienen.`) && liberar.mutate(t.id)}
-                disabled={liberar.isPending}
-                className="flex-none rounded-lg px-2.5 py-2 text-sm font-semibold text-gris hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
-              >
-                Liberar
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <TurnosFijosLista slug={slug} canchas={canchas} />
 
       <div className="grid gap-2">
         <b className="text-sm">Bloqueos activos</b>
