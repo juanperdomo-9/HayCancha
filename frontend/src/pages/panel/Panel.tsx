@@ -1,4 +1,4 @@
-import { BarChart3, Bot, CalendarDays, History, LogOut, Menu, X, Clock, CreditCard, Palette, Shield, SquareStack, Users, Wallet } from 'lucide-react'
+import { BarChart3, Bot, CalendarDays, Flag, History, LogOut, Menu, X, Clock, CreditCard, Palette, Shield, SquareStack, Users, Wallet } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -28,6 +28,7 @@ const SECCIONES = [
   { ruta: 'resultados', nombre: 'Resultados', icono: BarChart3, soloDueno: true },
   { ruta: 'canchas', nombre: 'Canchas', icono: SquareStack, soloDueno: true },
   { ruta: 'horarios', nombre: 'Horarios y precios', icono: Clock, soloDueno: true },
+  { ruta: 'feriados', nombre: 'Feriados', icono: Flag, soloDueno: true },
   { ruta: 'reservas', nombre: 'Seña y cancelación', icono: Wallet, soloDueno: true },
   { ruta: 'marca', nombre: 'Tu página', icono: Palette, soloDueno: true },
   { ruta: 'equipo', nombre: 'Equipo', icono: Users, soloDueno: true },

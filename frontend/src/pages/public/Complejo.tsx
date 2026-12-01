@@ -213,6 +213,13 @@ function PaginaComplejo({ complejo }: { complejo: ComplejoDetalle }) {
             </span>
           </div>
 
+          {disponibilidad?.dia_especial && vigente && (
+            <p className="mb-3 rounded-xl bg-complejo-suave px-3.5 py-2.5 text-sm">
+              <b>{disponibilidad.dia_especial.cerrado ? `Cerrado: ${disponibilidad.dia_especial.nombre}` : disponibilidad.dia_especial.nombre}</b>
+              {disponibilidad.dia_especial.nota && <span className="block">{disponibilidad.dia_especial.nota}</span>}
+              {cumpleId && !disponibilidad.dia_especial.cumpleanos && <span className="block">Ese día no se festejan cumpleaños.</span>}
+            </p>
+          )}
           <GrillaTurnos
             key={`${deporte}-${cumpleId}-${fecha}`}
             turnos={turnos}
@@ -239,7 +246,7 @@ function PaginaComplejo({ complejo }: { complejo: ComplejoDetalle }) {
               reservasOnline={complejo.reservas_online}
               minutosParaPagar={complejo.minutos_para_pagar}
               reglas={complejo.reglas ?? []}
-              adicionales={complejo.adicionales ?? []}
+              adicionales={(complejo.adicionales ?? []).filter((a) => !disponibilidad?.dia_especial?.adicionales_off.includes(a.id))}
               cumpleanos={cumple}
             />
           ) : (
@@ -349,7 +356,7 @@ function PaginaComplejo({ complejo }: { complejo: ComplejoDetalle }) {
                     reservasOnline={complejo.reservas_online}
                     minutosParaPagar={complejo.minutos_para_pagar}
               reglas={complejo.reglas ?? []}
-              adicionales={complejo.adicionales ?? []}
+              adicionales={(complejo.adicionales ?? []).filter((a) => !disponibilidad?.dia_especial?.adicionales_off.includes(a.id))}
                     cumpleanos={cumple}
                     turno={turno}
                     fecha={fecha}

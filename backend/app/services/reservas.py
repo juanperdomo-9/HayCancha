@@ -104,6 +104,12 @@ def _turno_a_reservar(
     if cumpleanos is None:
         return turno_de_la_cancha(session, negocio, cancha, inicio)
     from app.services.cumpleanos import en_sus_franjas, fin_del_cumpleanos, turnos_alrededor
+    from app.services.dias_especiales import cumpleanos_disponibles
+
+    if not cumpleanos_disponibles(
+        session, negocio.id, inicio.astimezone(zona_del_negocio(negocio)).date()
+    ):
+        return None
 
     fin = fin_del_cumpleanos(
         turnos_alrededor(session, negocio, cancha, inicio), inicio, cumpleanos.duracion_min

@@ -313,9 +313,21 @@ def ver_disponibilidad(
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontramos ese cumpleaños.")
             canchas = canchas_del_deporte(s, negocio.id, deporte)
             turnos = disponibilidad_cumpleanos(s, negocio, cumple, canchas, fecha)
+        from app.services.dias_especiales import del_dia
+
+        dia = del_dia(s, negocio.id, fecha)
         return esquemas.Disponibilidad(
             fecha=fecha,
             deporte=deporte,
+            dia_especial=esquemas.DiaEspecialPublico(
+                nombre=dia.nombre,
+                nota=dia.nota,
+                cerrado=dia.cerrado,
+                adicionales_off=dia.adicionales_off or [],
+                cumpleanos=dia.cumpleanos,
+            )
+            if dia
+            else None,
             turnos=[
                 esquemas.Turno(
                     inicio=t.inicio,

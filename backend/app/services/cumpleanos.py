@@ -86,6 +86,10 @@ def disponibilidad_cumpleanos(
     session: Session, negocio: Negocio, cumpleanos: Cumpleanos, canchas: list[Recurso], fecha: date
 ) -> list[TurnoDisponible]:
     """Los horarios en que puede empezar el cumpleaños ese día, con las canchas libres."""
+    from app.services.dias_especiales import cumpleanos_disponibles
+
+    if not cumpleanos_disponibles(session, negocio.id, fecha):
+        return []
     turnos = turnos_de_canchas(session, negocio, canchas, fecha)
     if not turnos:
         return []

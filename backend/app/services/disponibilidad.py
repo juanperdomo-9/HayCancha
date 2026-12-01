@@ -92,8 +92,12 @@ def reservas_que_ocupan(
 
 
 def turnos_de_canchas(
-    session: Session, negocio: Negocio, canchas: list[Recurso], fecha: date
+    session: Session, negocio: Negocio, canchas: list[Recurso], fecha: date, crudo: bool = False
 ) -> list[Turno]:
+    """Los turnos de `fecha` según los horarios, con lo que diga el feriado o día especial
+    de esa fecha (cerrado, horario o precio especial). `crudo`: sin el día especial."""
+    from app.services import dias_especiales
+
     if not canchas:
         return []
     franjas = session.scalars(
@@ -103,9 +107,12 @@ def turnos_de_canchas(
             Horario.dia_semana == fecha.weekday(),
         )
     )
-    return sorted(
-        turnos_del_dia(franjas, fecha, zona_del_negocio(negocio)),
-        key=lambda t: (t.inicio, t.fin),
+    zona = zona_del_negocio(negocio)
+    turnos = sorted(turnos_del_dia(franjas, fecha, zona), key=lambda t: (t.inicio, t.fin))
+    if crudo:
+        return turnos
+    return dias_especiales.aplicar(
+        dias_especiales.del_dia(session, negocio.id, fecha), turnos, fecha, zona
     )
 
 

@@ -141,7 +141,19 @@ class Turno(BaseModel):
     libres: list[CanchaLibre]
 
 
+class DiaEspecialPublico(BaseModel):
+    """Si la fecha es un feriado o día especial del complejo."""
+
+    nombre: str
+    nota: str | None = None
+    cerrado: bool = False
+    # Adicionales que no se alquilan ese día (ids) y si se toman cumpleaños.
+    adicionales_off: list[str] = []
+    cumpleanos: bool = True
+
+
 class Disponibilidad(BaseModel):
     fecha: date
     deporte: str
     turnos: list[Turno]
+    dia_especial: DiaEspecialPublico | None = None

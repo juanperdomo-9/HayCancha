@@ -129,7 +129,10 @@ export type Turno = {
   libres: CanchaLibre[]
 }
 
-export type Disponibilidad = { fecha: string; deporte: string; turnos: Turno[] }
+/** Si la fecha es un feriado o día especial del complejo. */
+export type DiaEspecialPublico = { nombre: string; nota: string | null; cerrado: boolean; adicionales_off: string[]; cumpleanos: boolean }
+
+export type Disponibilidad = { fecha: string; deporte: string; turnos: Turno[]; dia_especial?: DiaEspecialPublico | null }
 
 export function useComplejos() {
   return useQuery({

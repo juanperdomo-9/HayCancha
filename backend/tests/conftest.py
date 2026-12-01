@@ -54,7 +54,8 @@ def base_de_pruebas() -> Iterator[str]:
     with get_engine_admin().begin() as conexion:
         conexion.execute(
             text(
-                "TRUNCATE actividad, informes, interesados, reservas_adicionales, adicionales, "
+                "TRUNCATE actividad, informes, dias_especiales, interesados, "
+                "reservas_adicionales, adicionales, "
                 "cumpleanos, "
                 "bloqueos_fijos, fotos, "
                 "consultas_sin_respuesta, pagos, "

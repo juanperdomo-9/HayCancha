@@ -11,6 +11,7 @@ import Asistente from './pages/panel/Asistente'
 import Resultados from './pages/panel/Resultados'
 import Cobros from './pages/panel/Cobros'
 import Equipo from './pages/panel/Equipo'
+import Feriados from './pages/panel/Feriados'
 import Horarios from './pages/panel/Horarios'
 import Marca from './pages/panel/Marca'
 import Panel, { PanelSinComplejo } from './pages/panel/Panel'
@@ -35,6 +36,7 @@ export default function App() {
         <Route index element={<Agenda />} />
         <Route path="canchas" element={<Canchas />} />
         <Route path="horarios" element={<Horarios />} />
+        <Route path="feriados" element={<Feriados />} />
         <Route path="reservas" element={<Reservas />} />
         <Route path="marca" element={<Marca />} />
         <Route path="equipo" element={<Equipo />} />

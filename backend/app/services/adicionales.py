@@ -9,7 +9,7 @@ from decimal import Decimal
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Adicional, Recurso, Reserva, ReservaAdicional
+from app.models import Adicional, Negocio, Recurso, Reserva, ReservaAdicional
 
 MAX_POR_ADICIONAL = 20
 
@@ -63,6 +63,14 @@ def fijar_adicionales(session: Session, reserva: Reserva, pedidos: list[Pedido])
             Recurso.negocio_id == reserva.negocio_id, Recurso.id == reserva.recurso_id
         )
     )
+    from app.services.dias_especiales import adicional_disponible
+    from app.services.disponibilidad import zona_del_negocio
+
+    negocio = session.get(Negocio, reserva.negocio_id)
+    fecha = reserva.inicio.astimezone(zona_del_negocio(negocio)).date()
+    apagados = [i for i in cantidades if not adicional_disponible(session, negocio.id, fecha, i)]
+    if apagados:
+        raise AdicionalInvalido("Ese día el complejo no alquila alguno de esos adicionales.")
     adicionales = {
         a.id: a
         for a in session.scalars(

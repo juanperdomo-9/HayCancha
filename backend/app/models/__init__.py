@@ -6,6 +6,7 @@ from app.models.cliente import Cliente
 from app.models.consulta import ConsultaSinRespuesta
 from app.models.cumpleanos import Cumpleanos
 from app.models.deporte import Deporte
+from app.models.dia_especial import DiaEspecial
 from app.models.foto import Foto
 from app.models.horario import Horario
 from app.models.informe import Informe
@@ -27,6 +28,7 @@ __all__ = [
     "ConsultaSinRespuesta",
     "Cumpleanos",
     "Deporte",
+    "DiaEspecial",
     "Foto",
     "Horario",
     "Informe",

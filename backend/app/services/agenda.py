@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Cliente, Deporte, Negocio, Recurso, Reserva
+from app.services import dias_especiales
 from app.services.bloqueos_fijos import Ocurrencia, bloqueo_en, ocurrencias
 from app.services.disponibilidad import ahora, reservas_que_ocupan, turnos_de_canchas
 from app.services.turnos import Turno, se_superponen
@@ -71,9 +72,15 @@ def agenda_del_dia(session: Session, negocio: Negocio, fecha: date) -> list[Canc
     canchas = [CanchaDeAgenda(recurso, deporte) for recurso, deporte in filas]
     por_id = {c.recurso.id: c for c in canchas}
 
-    turnos = turnos_de_canchas(session, negocio, [c.recurso for c in canchas], fecha)
+    recursos = [c.recurso for c in canchas]
+    turnos = turnos_de_canchas(session, negocio, recursos, fecha, crudo=True)
     if not turnos:
         return canchas
+    # El feriado o día especial: precio especial, y los turnos que cierra quedan bloqueados.
+    especiales = {
+        (t.recurso_id, t.inicio): t for t in turnos_de_canchas(session, negocio, recursos, fecha)
+    }
+    dia = dias_especiales.del_dia(session, negocio.id, fecha)
 
     reservas = reservas_que_ocupan(
         session, negocio.id, list(por_id), turnos[0].inicio, max(t.fin for t in turnos)
@@ -100,12 +107,21 @@ def agenda_del_dia(session: Session, negocio: Negocio, fecha: date) -> list[Canc
             ),
             None,
         )
+        especial = especiales.get((turno.recurso_id, turno.inicio))
+        cerrado = None
+        if especial is None and reserva is None and dia is not None:
+            motivo = f"{dia.nombre}: cerrado" if dia.cerrado else f"{dia.nombre}: fuera de horario"
+            cerrado = Ocurrencia(
+                uuid.uuid5(dia.id, str(turno.inicio)), turno.inicio, turno.fin, motivo
+            )
         por_id[turno.recurso_id].turnos.append(
             TurnoDeAgenda(
-                turno,
+                especial or turno,
                 reserva,
                 clientes.get(reserva.cliente_id) if reserva else None,
-                None if reserva else bloqueo_en(fijos, turno.recurso_id, turno.inicio, turno.fin),
+                None
+                if reserva
+                else cerrado or bloqueo_en(fijos, turno.recurso_id, turno.inicio, turno.fin),
             )
         )
     return canchas

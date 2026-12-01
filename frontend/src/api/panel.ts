@@ -581,3 +581,46 @@ export function usePedirInforme(slug: string) {
     },
   })
 }
+
+// --- Feriados y días especiales ---
+
+export type ConfiguracionDelDia = {
+  nombre: string
+  cerrado: boolean
+  desde: string | null
+  hasta: string | null
+  precio_modo: 'normal' | 'fijo' | 'porcentaje'
+  precio_valor: string | null
+  adicionales_off: string[]
+  cumpleanos: boolean
+  nota: string | null
+}
+
+export type DiaDelCalendario = ConfiguracionDelDia & {
+  fecha: string
+  origen: 'nacional' | 'propio'
+  tipo: 'inamovible' | 'trasladable' | 'no_laborable' | null
+  configurado: boolean
+  /** Reservas activas que ya hay ese día (no se tocan). */
+  reservas: number
+}
+
+export function useFeriados(slug: string, anio: number) {
+  return useQuery({ queryKey: ['panel', slug, 'feriados', anio], queryFn: () => pedir<DiaDelCalendario[]>(`${base(slug)}/feriados?anio=${anio}`) })
+}
+
+export function useConfigurarDia(slug: string) {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: ({ fecha, ...datos }: ConfiguracionDelDia & { fecha: string }) => enviar<DiaDelCalendario>(`${base(slug)}/feriados/${fecha}`, 'PUT', datos),
+    onSuccess: () => cliente.invalidateQueries({ queryKey: ['panel', slug, 'feriados'] }),
+  })
+}
+
+export function useQuitarDia(slug: string) {
+  const cliente = useQueryClient()
+  return useMutation({
+    mutationFn: (fecha: string) => pedir<void>(`${base(slug)}/feriados/${fecha}`, { method: 'DELETE' }),
+    onSuccess: () => cliente.invalidateQueries({ queryKey: ['panel', slug, 'feriados'] }),
+  })
+}
