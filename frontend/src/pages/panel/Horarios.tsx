@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
 
 import { mensaje } from '../../api/client'
-import { type CanchaPanel, type Franja, useCanchas, useDeportes, useGuardarHorarios, useHorarios } from '../../api/panel'
+import { type CanchaPanel, type Franja, useCanchas, useDeportes, useGuardarHorarios, useHistorialDePrecios, useHorarios, useReservasDesde } from '../../api/panel'
 import { Aviso, Boton, Tarjeta } from '../../components/ui/Formulario'
 import { plata } from '../../utils/formato'
 import { EncabezadoSeccion } from './EncabezadoSeccion'
@@ -113,6 +113,10 @@ function FormularioHorarios({
   const guardar = useGuardarHorarios(slug)
   const [franjas, setFranjas] = useState<FranjaEditable[]>(() => iniciales.map(conClave))
   const [ok, setOk] = useState<string | null>(null)
+  // Desde qué fecha rigen los horarios y precios nuevos (hoy, o una fecha que viene).
+  const [hoy] = useState(() => new Date().toLocaleDateString('sv-SE'))
+  const [desde, setDesde] = useState(hoy)
+  const afectadas = useReservasDesde(slug, elegidas, desde)
 
   function cambiar(clave: number, cambios: Partial<Franja>) {
     setOk(null)
@@ -127,10 +131,21 @@ function FormularioHorarios({
   function enviar() {
     setOk(null)
     guardar.mutate(
-      { canchas: elegidas, franjas: franjas.map(({ clave: _clave, ...f }) => ({ ...f, precio: f.precio || '0', precio_efectivo: f.precio_efectivo || null })) },
+      {
+        canchas: elegidas,
+        franjas: franjas.map(({ clave: _clave, ...f }) => ({ ...f, precio: f.precio || '0', precio_efectivo: f.precio_efectivo || null })),
+        vigente_desde: desde,
+      },
       {
         onSuccess: (r) =>
-          setOk(`Listo: ${r.franjas} ${r.franjas === 1 ? 'franja guardada' : 'franjas guardadas'} en ${r.canchas} ${r.canchas === 1 ? 'cancha' : 'canchas'}.`),
+          setOk(
+            `Listo: ${r.franjas} ${r.franjas === 1 ? 'franja guardada' : 'franjas guardadas'} en ${r.canchas} ${r.canchas === 1 ? 'cancha' : 'canchas'}` +
+              (desde !== hoy ? `, desde el ${fechaCorta(desde)}` : '') +
+              '.' +
+              (r.reservas_actualizadas
+                ? ` Se actualizó el precio de ${r.reservas_actualizadas} ${r.reservas_actualizadas === 1 ? 'reserva' : 'reservas'} ya hechas (la seña no cambia).`
+                : ''),
+          ),
       },
     )
   }
@@ -290,6 +305,37 @@ function FormularioHorarios({
           </div>
       </Tarjeta>
 
+      <Tarjeta
+        titulo="¿Desde qué fecha?"
+        descripcion="Por ejemplo, para avisar un aumento con tiempo. Las reservas ya hechas desde esa fecha toman el precio nuevo; la seña que pagaron no cambia y el saldo se recalcula."
+      >
+        <div className="mt-2 flex flex-wrap items-end gap-3">
+          <label className="grid gap-1 text-[13px] font-semibold">
+            Rige desde
+            <input
+              type="date"
+              min={hoy}
+              value={desde}
+              onChange={(e) => setDesde(e.target.value || hoy)}
+              className="rounded-[10px] border-[1.5px] border-linea bg-superficie px-3 py-2 text-[15px]"
+            />
+          </label>
+          {desde !== hoy && (
+            <button type="button" onClick={() => setDesde(hoy)} className="pb-2 text-sm font-semibold text-cesped underline-offset-2 hover:underline">
+              Desde hoy
+            </button>
+          )}
+        </div>
+        {(afectadas.data?.reservas ?? 0) > 0 && (
+          <p className="mt-3 text-sm text-gris">
+            Hay {afectadas.data?.reservas} {afectadas.data?.reservas === 1 ? 'reserva ya hecha' : 'reservas ya hechas'} desde esa fecha en estas canchas: las que caigan en
+            un horario con otro precio se actualizan.
+          </p>
+        )}
+      </Tarjeta>
+
+      <HistorialDePrecios slug={slug} cancha={canchas.find((c) => elegidas.includes(c.id))} />
+
       <div className="grid gap-3">
         {guardar.error && <Aviso>{mensaje(guardar.error)}</Aviso>}
         {ok && <Aviso tipo="ok">{ok}</Aviso>}
@@ -298,5 +344,47 @@ function FormularioHorarios({
         </Boton>
       </div>
     </>
+  )
+}
+
+function fechaCorta(iso: string | null): string {
+  if (!iso) return ''
+  const [a, m, d] = iso.split('-')
+  return `${Number(d)}/${Number(m)}/${a}`
+}
+
+const DIAS_CORTOS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
+
+/** Las versiones de precios de una cancha: la programada, la de hoy y las anteriores. */
+function HistorialDePrecios({ slug, cancha }: { slug: string; cancha: CanchaPanel | undefined }) {
+  const historial = useHistorialDePrecios(slug, cancha?.id)
+  const versiones = historial.data ?? []
+  if (!cancha || versiones.length <= 1) return null
+  const titulo = { programado: 'Programado', vigente: 'Rige hoy', anterior: 'Anterior' }
+  return (
+    <Tarjeta titulo={`Historial de precios · ${cancha.nombre}`}>
+      <ul className="mt-2 grid gap-2">
+        {versiones.map((v) => {
+          const precios = [...new Set(v.franjas.map((f) => Number(f.precio)))].sort((a, b) => a - b)
+          const dias = [...new Set(v.franjas.map((f) => f.dia))].sort()
+          return (
+            <li key={`${v.desde}-${v.hasta}`} className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-superficie px-3.5 py-2.5 ring-1 ring-linea">
+              <span>
+                <b className={v.estado === 'programado' ? 'text-cesped' : ''}>{titulo[v.estado]}</b>
+                <span className="text-sm text-gris">
+                  {' '}
+                  · {v.desde ? `desde el ${fechaCorta(v.desde)}` : 'desde el principio'}
+                  {v.hasta ? ` hasta el ${fechaCorta(v.hasta)}` : ''}
+                </span>
+              </span>
+              <span className="text-sm">
+                {precios.map((p) => plata(p)).join(' / ')}
+                <span className="text-gris"> · {dias.map((d) => DIAS_CORTOS[d]).join(', ')}</span>
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+    </Tarjeta>
   )
 }

@@ -3,10 +3,10 @@ y filtra por negocio_id. La configuración es solo para el dueño (y el superadm
 
 import uuid
 from datetime import date, datetime, time, timedelta
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, UploadFile, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
@@ -24,6 +24,7 @@ from app.models import (
     ReservaAdicional,
     Usuario,
 )
+from app.models.horario import vigente_en
 from app.schemas import panel as esquemas
 from app.services import actividad, email
 from app.services.archivos import ArchivoInvalido, borrar_imagen, guardar_imagen
@@ -677,7 +678,11 @@ def ver_horarios(cancha_id: uuid.UUID, panel: PanelDeConfiguracion) -> list[esqu
     with sesion_de_negocio(panel.negocio_id) as s:
         filas = s.scalars(
             select(Horario)
-            .where(Horario.negocio_id == panel.negocio_id, Horario.recurso_id == cancha_id)
+            .where(
+                Horario.negocio_id == panel.negocio_id,
+                Horario.recurso_id == cancha_id,
+                vigente_en(hoy_en_el_negocio(panel.negocio)),
+            )
             .order_by(Horario.desde, Horario.dia_semana)
         ).all()
     agrupadas: dict[tuple, list[int]] = {}
@@ -698,15 +703,26 @@ def ver_horarios(cancha_id: uuid.UUID, panel: PanelDeConfiguracion) -> list[esqu
 
 
 @router.put("/horarios")
-def guardar_horarios(
-    datos: esquemas.HorariosDeCanchas, panel: PanelDeConfiguracion
-) -> dict[str, int]:
-    """Reemplaza todas las franjas de las canchas elegidas (por ejemplo, "las 4 de fútbol 7")."""
-    franjas = [FranjaNueva(**f.model_dump()) for f in datos.franjas]
+def guardar_horarios(datos: esquemas.HorariosDeCanchas, panel: PanelDeConfiguracion) -> dict:
+    """Las nuevas franjas de las canchas elegidas (por ejemplo, "las 4 de fútbol 7"), desde
+    hoy o desde la fecha que diga `vigente_desde`.
+
+    La versión que regía termina el día antes (queda en el historial) y la que estaba
+    programada desde esa fecha en adelante se reemplaza. Las reservas ya hechas desde esa
+    fecha toman el precio nuevo; la seña no cambia (el saldo se recalcula solo)."""
+    from app.services.precios import actualizar_reservas
+
+    franjas = [FranjaNueva(**f.model_dump(exclude={"vigente_desde"})) for f in datos.franjas]
     try:
         validar_franjas(franjas)
     except HorariosInvalidos as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    hoy = hoy_en_el_negocio(panel.negocio)
+    desde = datos.vigente_desde or hoy
+    if desde < hoy:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "La fecha tiene que ser hoy o más adelante."
+        )
 
     canchas = set(datos.canchas)
     with sesion_de_negocio(panel.negocio_id) as s, s.begin():
@@ -719,10 +735,21 @@ def guardar_horarios(
         )
         if propias != canchas:
             raise _no_encontrado("alguna de esas canchas")
-        antes = _franjas_para_historial(s, panel.negocio_id, canchas)
+        antes = _franjas_para_historial(s, panel.negocio_id, canchas, desde)
+        de_estas = [Horario.negocio_id == panel.negocio_id, Horario.recurso_id.in_(canchas)]
+        # Lo programado desde esa fecha en adelante se reemplaza.
+        s.execute(delete(Horario).where(*de_estas, Horario.vigente_desde >= desde))
+        # Lo que regía en esa fecha termina el día antes (o se borra si nunca llegó a regir).
+        s.execute(
+            update(Horario)
+            .where(*de_estas, vigente_en(desde))
+            .values(vigente_hasta=desde - timedelta(days=1))
+        )
         s.execute(
             delete(Horario).where(
-                Horario.negocio_id == panel.negocio_id, Horario.recurso_id.in_(canchas)
+                *de_estas,
+                Horario.vigente_desde.is_not(None),
+                Horario.vigente_hasta < Horario.vigente_desde,
             )
         )
         for cancha_id in canchas:
@@ -738,10 +765,12 @@ def guardar_horarios(
                             duracion_turno_min=franja.duracion_turno_min,
                             precio=franja.precio,
                             precio_efectivo=franja.precio_efectivo,
+                            vigente_desde=desde,
                         )
                     )
         s.flush()
-        despues = _franjas_para_historial(s, panel.negocio_id, canchas)
+        actualizadas = actualizar_reservas(s, panel.negocio, canchas, desde)
+        despues = _franjas_para_historial(s, panel.negocio_id, canchas, desde)
         if antes != despues:
             nombres = dict(
                 s.execute(select(Recurso.id, Recurso.nombre).where(Recurso.id.in_(canchas))).all()
@@ -754,6 +783,13 @@ def guardar_horarios(
                     f" (precios: {_lista_de_precios(precios_antes)} → "
                     f"{_lista_de_precios(precios_despues)})"
                 )
+            cuando = "" if desde == hoy else f", desde el {desde:%d/%m/%Y}"
+            reservas = (
+                f". Se actualizó el precio de {actualizadas} "
+                f"{'reserva' if actualizadas == 1 else 'reservas'} ya hechas"
+                if actualizadas
+                else ""
+            )
             actividad.registrar(
                 s,
                 panel.negocio_id,
@@ -762,21 +798,80 @@ def guardar_horarios(
                 "horarios_y_precios",
                 "Cambió horarios y precios de "
                 + ", ".join(sorted(nombres[c] for c in canchas))
-                + detalle,
+                + detalle
+                + cuando
+                + reservas,
                 recurso_id=next(iter(canchas)) if len(canchas) == 1 else None,
                 entidad="horarios",
                 antes={nombres[c]: antes.get(c, []) for c in canchas},
                 despues={nombres[c]: despues.get(c, []) for c in canchas},
             )
-    return {"canchas": len(canchas), "franjas": len(franjas)}
+    return {
+        "canchas": len(canchas),
+        "franjas": len(franjas),
+        "vigente_desde": desde,
+        "reservas_actualizadas": actualizadas,
+    }
 
 
-def _franjas_para_historial(s, negocio_id: uuid.UUID, canchas: set[uuid.UUID]) -> dict:
-    """{cancha: [{dia, desde, hasta, precio, precio_efectivo}]}, ordenadas."""
+@router.get("/horarios/reservas-desde")
+def reservas_desde(
+    panel: PanelDeConfiguracion, desde: date, canchas: Annotated[list[uuid.UUID], Query()]
+) -> dict[str, int]:
+    """Cuántas reservas ya hechas hay desde esa fecha en esas canchas (antes de guardar
+    precios nuevos: las que caigan en un horario con otro precio se actualizan)."""
+    from app.services.precios import reservas_por_revisar
+
+    with sesion_de_negocio(panel.negocio_id) as s:
+        return {"reservas": len(reservas_por_revisar(s, panel.negocio, set(canchas), desde))}
+
+
+@router.get("/canchas/{cancha_id}/precios")
+def historial_de_precios(cancha_id: uuid.UUID, panel: PanelDeConfiguracion) -> list[dict]:
+    """Las versiones de horarios y precios de la cancha: la programada, la de hoy y las
+    anteriores (de la más nueva a la más vieja)."""
+    with sesion_de_negocio(panel.negocio_id) as s:
+        filas = s.scalars(
+            select(Horario)
+            .where(Horario.negocio_id == panel.negocio_id, Horario.recurso_id == cancha_id)
+            .order_by(Horario.dia_semana, Horario.desde)
+        ).all()
+    versiones: dict[tuple, list] = {}
+    for h in filas:
+        versiones.setdefault((h.vigente_desde, h.vigente_hasta), []).append(
+            {
+                "dia": h.dia_semana,
+                "desde": h.desde.strftime("%H:%M"),
+                "hasta": h.hasta.strftime("%H:%M"),
+                "precio": h.precio,
+                "precio_efectivo": h.precio_efectivo,
+            }
+        )
+    hoy = hoy_en_el_negocio(panel.negocio)
+    salida = [
+        {
+            "desde": desde,
+            "hasta": hasta,
+            "estado": "programado"
+            if desde and desde > hoy
+            else ("anterior" if hasta and hasta < hoy else "vigente"),
+            "franjas": franjas,
+        }
+        for (desde, hasta), franjas in versiones.items()
+    ]
+    return sorted(salida, key=lambda v: v["desde"] or date.min, reverse=True)
+
+
+def _franjas_para_historial(s, negocio_id: uuid.UUID, canchas: set[uuid.UUID], fecha: date) -> dict:
+    """{cancha: [{dia, desde, hasta, precio, precio_efectivo}]} que rigen en `fecha`."""
     resultado: dict = {}
     filas = s.scalars(
         select(Horario)
-        .where(Horario.negocio_id == negocio_id, Horario.recurso_id.in_(canchas))
+        .where(
+            Horario.negocio_id == negocio_id,
+            Horario.recurso_id.in_(canchas),
+            vigente_en(fecha),
+        )
         .order_by(Horario.dia_semana, Horario.desde)
     )
     for h in filas:

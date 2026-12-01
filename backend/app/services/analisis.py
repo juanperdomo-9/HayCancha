@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Cliente, Deporte, Horario, Negocio, Recurso, Reserva, TurnoFijo
+from app.models.horario import vigente_en
 from app.services.disponibilidad import zona_del_negocio
 
 CERO = Decimal("0.00")
@@ -123,7 +124,11 @@ def analizar(session: Session, negocio: Negocio, desde: date, hasta: date) -> di
     ofrecidos_cancha: Counter = Counter()
     for h in session.scalars(
         select(Horario).where(
-            Horario.negocio_id == negocio.id, Horario.recurso_id.in_(list(nombre_de))
+            Horario.negocio_id == negocio.id,
+            Horario.recurso_id.in_(list(nombre_de)),
+            # Los horarios del último día del período (si cambiaron en el medio, es una
+            # aproximación: alcanza para comparar ocupación).
+            vigente_en(hasta - timedelta(days=1)),
         )
     ):
         inicio, fin = _minutos(h.desde), _minutos(h.hasta)

@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Horario, Negocio, Pago, Recurso, Reserva
+from app.models.horario import vigente_en
 from app.services.disponibilidad import zona_del_negocio
 
 CERO = Decimal("0.00")
@@ -52,7 +53,11 @@ def _turnos_ofrecidos(
     franjas = session.execute(
         select(Horario.dia_semana, Horario.desde, Horario.hasta, Horario.duracion_turno_min)
         .join(Recurso, Recurso.id == Horario.recurso_id)
-        .where(Horario.negocio_id == negocio_id, Recurso.activo)
+        .where(
+            Horario.negocio_id == negocio_id,
+            Recurso.activo,
+            vigente_en(fin - timedelta(days=1)),
+        )
     ).all()
     por_dia_semana = [0] * 7
     for dia, desde, hasta, duracion in franjas:

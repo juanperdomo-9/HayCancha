@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.db import sesion_de_negocio
 from app.models import Deporte, Negocio, Recurso
+from app.models.horario import vigente_en
 from app.services import ia
 from app.services.disponibilidad import ahora, disponibilidad, zona_del_negocio
 
@@ -168,7 +169,11 @@ def _catalogo(session: Session) -> str:
                 select(Deporte.nombre, func.min(Horario.precio))
                 .join(Recurso, Recurso.deporte_id == Deporte.id)
                 .join(Horario, Horario.recurso_id == Recurso.id)
-                .where(Recurso.negocio_id == negocio.id, Recurso.activo)
+                .where(
+                    Recurso.negocio_id == negocio.id,
+                    Recurso.activo,
+                    vigente_en(func.current_date()),
+                )
                 .group_by(Deporte.nombre)
             ).all()
         if filas:

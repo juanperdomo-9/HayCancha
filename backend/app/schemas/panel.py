@@ -272,6 +272,9 @@ class Franja(BaseModel):
 class HorariosDeCanchas(BaseModel):
     canchas: Annotated[list[uuid.UUID], Field(min_length=1)]
     franjas: list[Franja]
+    # Desde qué fecha rigen (por defecto, hoy). Las reservas ya hechas desde esa fecha
+    # toman el precio nuevo.
+    vigente_desde: date | None = None
 
 
 class Deporte(BaseModel):

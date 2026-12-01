@@ -11,6 +11,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import ESTADOS_QUE_OCUPAN, Deporte, Horario, Negocio, Recurso, Reserva
+from app.models.horario import vigente_en
 from app.services.sena import calcular_sena, cargo_de_servicio
 from app.services.turnos import Turno, se_superponen, turnos_del_dia
 
@@ -105,6 +106,7 @@ def turnos_de_canchas(
             Horario.negocio_id == negocio.id,
             Horario.recurso_id.in_([c.id for c in canchas]),
             Horario.dia_semana == fecha.weekday(),
+            vigente_en(fecha),
         )
     )
     zona = zona_del_negocio(negocio)

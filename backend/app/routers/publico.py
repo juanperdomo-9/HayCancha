@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_session, sesion_de_negocio
 from app.models import Cumpleanos, Deporte, Foto, Horario, Negocio, Recurso
+from app.models.horario import vigente_en
 from app.schemas import publico as esquemas
 from app.services import ia
 from app.services.adicionales import ofrecidos
@@ -60,14 +61,14 @@ def deportes_del_negocio(
     precios = dict(
         session.execute(
             select(Horario.recurso_id, func.min(Horario.precio))
-            .where(Horario.negocio_id == negocio_id)
+            .where(Horario.negocio_id == negocio_id, vigente_en(func.current_date()))
             .group_by(Horario.recurso_id)
         ).all()
     )
     duraciones: dict[uuid.UUID, set[int]] = {}
     for recurso_id, duracion in session.execute(
         select(Horario.recurso_id, Horario.duracion_turno_min)
-        .where(Horario.negocio_id == negocio_id)
+        .where(Horario.negocio_id == negocio_id, vigente_en(func.current_date()))
         .distinct()
     ):
         duraciones.setdefault(recurso_id, set()).add(duracion)

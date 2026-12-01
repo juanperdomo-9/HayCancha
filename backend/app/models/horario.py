@@ -1,5 +1,5 @@
 import uuid
-from datetime import time
+from datetime import date, time
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -9,6 +9,8 @@ from sqlalchemy import (
     Index,
     Numeric,
     SmallInteger,
+    and_,
+    or_,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -38,6 +40,10 @@ class Horario(Base):
             "precio_efectivo IS NULL OR (precio_efectivo >= 0 AND precio_efectivo <= precio)",
             name="precio_efectivo_valido",
         ),
+        CheckConstraint(
+            "vigente_desde IS NULL OR vigente_hasta IS NULL OR vigente_hasta >= vigente_desde",
+            name="vigencia_valida",
+        ),
         Index("ix_horarios_recurso_dia", "recurso_id", "dia_semana"),
     )
 
@@ -51,3 +57,15 @@ class Horario(Base):
     precio: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     # Si el saldo se paga en efectivo (opcional, más barato). La seña sale del precio normal.
     precio_efectivo: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    # Desde y hasta cuándo rige esta versión (null: sin límite). Guardar precios con una
+    # fecha cierra la versión anterior el día antes: así queda el historial (migración 0032).
+    vigente_desde: Mapped[date | None]
+    vigente_hasta: Mapped[date | None]
+
+
+def vigente_en(fecha):
+    """Las franjas que rigen en `fecha` (una fecha o una expresión SQL, como current_date)."""
+    return and_(
+        or_(Horario.vigente_desde.is_(None), Horario.vigente_desde <= fecha),
+        or_(Horario.vigente_hasta.is_(None), Horario.vigente_hasta >= fecha),
+    )

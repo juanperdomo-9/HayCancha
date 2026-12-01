@@ -277,9 +277,37 @@ export function useHorarios(slug: string, canchaId: string | undefined) {
 export function useGuardarHorarios(slug: string) {
   const cliente = useQueryClient()
   return useMutation({
-    mutationFn: (datos: { canchas: string[]; franjas: Franja[] }) =>
-      enviar<{ canchas: number; franjas: number }>(`${base(slug)}/horarios`, 'PUT', datos),
-    onSuccess: () => cliente.invalidateQueries({ queryKey: ['panel', slug, 'horarios'] }),
+    mutationFn: (datos: { canchas: string[]; franjas: Franja[]; vigente_desde?: string }) =>
+      enviar<{ canchas: number; franjas: number; vigente_desde: string; reservas_actualizadas: number }>(`${base(slug)}/horarios`, 'PUT', datos),
+    onSuccess: () => {
+      cliente.invalidateQueries({ queryKey: ['panel', slug, 'horarios'] })
+      cliente.invalidateQueries({ queryKey: ['panel', slug, 'precios'] })
+    },
+  })
+}
+
+/** Cuántas reservas ya hechas hay desde esa fecha (las que toman el precio nuevo). */
+export function useReservasDesde(slug: string, canchas: string[], desde: string) {
+  const params = new URLSearchParams([['desde', desde], ...canchas.map((c) => ['canchas', c])])
+  return useQuery({
+    queryKey: ['panel', slug, 'reservas-desde', desde, canchas],
+    queryFn: () => pedir<{ reservas: number }>(`${base(slug)}/horarios/reservas-desde?${params}`),
+    enabled: canchas.length > 0 && Boolean(desde),
+  })
+}
+
+export type VersionDePrecios = {
+  desde: string | null
+  hasta: string | null
+  estado: 'programado' | 'vigente' | 'anterior'
+  franjas: { dia: number; desde: string; hasta: string; precio: string; precio_efectivo: string | null }[]
+}
+
+export function useHistorialDePrecios(slug: string, canchaId: string | undefined) {
+  return useQuery({
+    queryKey: ['panel', slug, 'precios', canchaId],
+    queryFn: () => pedir<VersionDePrecios[]>(`${base(slug)}/canchas/${canchaId}/precios`),
+    enabled: Boolean(canchaId),
   })
 }
 
