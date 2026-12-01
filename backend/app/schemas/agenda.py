@@ -298,3 +298,26 @@ class BloqueoFijoCreado(BaseModel):
     bloqueo: BloqueoFijo
     # Reservas que ya existen en ese horario (próximas 8 semanas): el bloqueo no las cancela.
     reservas_existentes: int
+
+
+class CanchaParaHistoria(BaseModel):
+    id: uuid.UUID
+    nombre: str
+    deporte: str
+    # Horarios libres de verdad: sin reservas, bloqueos ni turnos que ya empezaron.
+    libres: list[str]
+
+
+class DisponibilidadParaHistoria(BaseModel):
+    """Lo que hace falta para armar la historia de Instagram de un día."""
+
+    fecha: date
+    complejo: str
+    slug: str
+    logo_url: str | None
+    portada_url: str | None
+    color_primario: str
+    color_secundario: str | None
+    # Si es un feriado o día especial (por ejemplo, para ponerlo en la imagen).
+    dia_especial: str | None = None
+    canchas: list[CanchaParaHistoria]

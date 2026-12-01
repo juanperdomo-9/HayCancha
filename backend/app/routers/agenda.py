@@ -1083,3 +1083,49 @@ def liberar_turno_fijo(turno_fijo_id: uuid.UUID, panel: PanelActual) -> None:
             entidad_id=fijo.id,
         )
         s.commit()
+
+
+# --- Historias de Instagram con los horarios libres ---
+
+
+@router.get("/historia")
+def disponibilidad_para_historia(
+    panel: PanelActual, fecha: date | None = None
+) -> esquemas.DisponibilidadParaHistoria:
+    """Los horarios libres de cada cancha ese día, consultados en el momento (sin reservas,
+    bloqueos, turnos cerrados por un feriado ni los que ya empezaron)."""
+    from app.services.dias_especiales import del_dia
+
+    hoy = hoy_en_el_negocio(panel.negocio)
+    fecha = fecha or hoy
+    if not hoy <= fecha <= hoy + timedelta(days=DIAS_PARA_ADELANTE):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Elegí un día que venga.")
+    zona = zona_del_negocio(panel.negocio)
+    momento = ahora()
+    with sesion_de_negocio(panel.negocio_id) as s:
+        canchas = agenda_del_dia(s, panel.negocio, fecha)
+        dia = del_dia(s, panel.negocio_id, fecha)
+    negocio = panel.negocio
+    return esquemas.DisponibilidadParaHistoria(
+        fecha=fecha,
+        complejo=negocio.nombre,
+        slug=negocio.slug,
+        logo_url=negocio.logo_url,
+        portada_url=negocio.portada_url,
+        color_primario=negocio.color_primario,
+        color_secundario=negocio.color_secundario,
+        dia_especial=dia.nombre if dia and not dia.cerrado else None,
+        canchas=[
+            esquemas.CanchaParaHistoria(
+                id=c.recurso.id,
+                nombre=c.recurso.nombre,
+                deporte=c.deporte.nombre,
+                libres=[
+                    t.turno.inicio.astimezone(zona).strftime("%H:%M")
+                    for t in c.turnos
+                    if t.reserva is None and t.fijo is None and t.turno.inicio > momento
+                ],
+            )
+            for c in canchas
+        ],
+    )

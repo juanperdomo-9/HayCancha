@@ -1,4 +1,4 @@
-import { BarChart3, Bot, CalendarDays, Flag, History, LogOut, Menu, X, Clock, CreditCard, Palette, Shield, SquareStack, Users, Wallet } from 'lucide-react'
+import { BarChart3, Bot, CalendarDays, Flag, History, Images, LogOut, Menu, X, Clock, CreditCard, Palette, Shield, SquareStack, Users, Wallet } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -25,6 +25,7 @@ export default function Panel() {
 
 const SECCIONES = [
   { ruta: '', nombre: 'Agenda', icono: CalendarDays, soloDueno: false },
+  { ruta: 'historias', nombre: 'Historias', icono: Images, soloDueno: false },
   { ruta: 'resultados', nombre: 'Resultados', icono: BarChart3, soloDueno: true },
   { ruta: 'canchas', nombre: 'Canchas', icono: SquareStack, soloDueno: true },
   { ruta: 'horarios', nombre: 'Horarios y precios', icono: Clock, soloDueno: true },

@@ -282,6 +282,7 @@ Si en el aviso falta alguno de los valores del manifest (por ejemplo, `x-request
 - Marca: logo, portada y colores
 - Vincular Mercado Pago
 - Conocimiento del asistente y preguntas sin responder (fase 3)
+- **Historias** (`/panel/:slug/historias`): una imagen de 1080×1920 para Instagram o WhatsApp con los horarios libres reales del día (`GET /panel/:slug/historia`, que sale de la agenda: sin reservas, bloqueos, feriados cerrados ni turnos que ya empezaron). Se dibuja en el navegador con Canvas (`utils/historia.ts`, sin dependencias), con tres plantillas (Pizarra, Clara, Con foto) y el logo y el color del complejo; las canchas del mismo deporte con los mismos horarios van juntas. Se descarga o se comparte (Web Share API)
 
 **Superadmin** (`/admin`, el fundador y quien hace las altas): alta de complejos, suspender o reactivar, estado de cobro de cada uno.
 - **Cómo entra un complejo:** el dueño dice que sí y completa un formulario con todo lo necesario (datos del complejo, canchas, horarios, precios, seña, política de cancelación, marca, empleados). El equipo de HayCancha carga todo; el dueño no tiene que configurar nada para empezar. La pantalla de alta sigue el mismo orden que el formulario, para cargarlo rápido.
