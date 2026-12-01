@@ -243,8 +243,13 @@ def completar_todos(session_admin: Session) -> int:
     """Para la tarea periódica: crea las semanas que faltan de todos los turnos fijos."""
     from app.db import sesion_de_negocio
 
+    # Los complejos archivados o inactivos no siguen creando reservas.
     negocio_ids = set(
-        session_admin.scalars(select(TurnoFijo.negocio_id).where(TurnoFijo.activo)).all()
+        session_admin.scalars(
+            select(TurnoFijo.negocio_id)
+            .join(Negocio, Negocio.id == TurnoFijo.negocio_id)
+            .where(TurnoFijo.activo, Negocio.activo)
+        ).all()
     )
     creadas = 0
     for negocio_id in negocio_ids:

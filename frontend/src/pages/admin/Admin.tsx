@@ -1,5 +1,5 @@
 import { ExternalLink, Plus, Settings } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Link, Route, Routes, useNavigate } from 'react-router'
 
 import { mensaje } from '../../api/client'
@@ -65,7 +65,9 @@ const ESTADOS: Record<ComplejoAdmin['estado_cuenta'], string> = {
 }
 
 function ListaDeComplejos() {
-  const complejos = useComplejosAdmin()
+  const todos = useComplejosAdmin()
+  const complejos = { ...todos, data: todos.data?.filter((c) => !c.archivado_a) }
+  const archivados = todos.data?.filter((c) => c.archivado_a) ?? []
   return (
     <div className="grid gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -87,6 +89,17 @@ function ListaDeComplejos() {
           <FilaComplejo key={c.id} complejo={c} />
         ))}
       </ul>
+      {archivados.length > 0 && (
+        <details className="rounded-2xl bg-cal p-4 ring-1 ring-linea sm:p-5">
+          <summary className="cursor-pointer font-semibold">Dados de baja ({archivados.length})</summary>
+          <p className="mt-1 text-sm text-gris">No aparecen en la web, no toman reservas y su equipo no entra al panel. Sus datos están guardados.</p>
+          <ul className="mt-3 grid gap-2">
+            {archivados.map((c) => (
+              <Archivado key={c.id} complejo={c} />
+            ))}
+          </ul>
+        </details>
+      )}
       <Interesados />
     </div>
   )
@@ -161,6 +174,72 @@ function FilaComplejo({ complejo: c }: { complejo: ComplejoAdmin }) {
       {link.data && <CopiarLink link={link.data.link} />}
       {(cambiar.error || link.error) && <Aviso>{mensaje(cambiar.error ?? link.error)}</Aviso>}
       {suspendido && <p className="text-sm text-red-800">Suspendido: no aparece en la página principal y su página no abre.</p>}
+      <DarDeBaja complejo={c} />
+    </li>
+  )
+}
+
+/** Dar de baja = archivar: no se borra nada y se puede recuperar. Para evitar accidentes,
+ * hay que escribir el nombre del complejo. */
+function DarDeBaja({ complejo: c }: { complejo: ComplejoAdmin }) {
+  const cambiar = useCambiarComplejo()
+  const [abierto, setAbierto] = useState(false)
+  const [nombre, setNombre] = useState('')
+  if (!abierto) {
+    return (
+      <button type="button" onClick={() => setAbierto(true)} className="justify-self-start text-sm font-semibold text-red-700 underline-offset-2 hover:underline">
+        Dar de baja el complejo
+      </button>
+    )
+  }
+  const coincide = nombre.trim().toLowerCase() === c.nombre.trim().toLowerCase()
+  return (
+    <div className="grid gap-2.5 rounded-xl bg-red-50 p-3.5 text-red-950 ring-1 ring-red-200">
+      <p className="text-sm">
+        <b>{c.nombre}</b> deja de aparecer en la web, no toma más reservas y su equipo no puede entrar al panel. No se borra nada: reservas, pagos e historial
+        quedan guardados y lo podés recuperar cuando quieras.
+      </p>
+      <label className="grid gap-1 text-[13px] font-semibold">
+        Para confirmar, escribí el nombre del complejo
+        <input value={nombre} onChange={(e) => setNombre(e.target.value)} className="rounded-[10px] border-[1.5px] border-red-200 bg-white px-3 py-2 text-[15px] text-noche" />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={!coincide || cambiar.isPending}
+          onClick={() => cambiar.mutate({ id: c.id, archivado: true })}
+          className="rounded-xl bg-red-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+        >
+          {cambiar.isPending ? 'Dando de baja…' : 'Dar de baja'}
+        </button>
+        <button type="button" onClick={() => (setAbierto(false), setNombre(''))} className="rounded-xl px-4 py-2.5 text-sm font-semibold ring-1 ring-red-200">
+          Cancelar
+        </button>
+      </div>
+      {cambiar.error && <Aviso>{mensaje(cambiar.error)}</Aviso>}
+    </div>
+  )
+}
+
+function Archivado({ complejo: c }: { complejo: ComplejoAdmin }) {
+  const cambiar = useCambiarComplejo()
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-superficie px-3.5 py-2.5 ring-1 ring-linea">
+      <span className="min-w-0">
+        <b>{c.nombre}</b>
+        <span className="block text-sm text-gris">
+          haycanchas.com.ar/{c.slug} · de baja desde el {c.archivado_a ? new Date(c.archivado_a).toLocaleDateString('es-AR') : ''}
+        </span>
+      </span>
+      <span className="flex gap-2">
+        <Link to={`/panel/${c.slug}`} className="rounded-xl px-3 py-2 text-sm font-semibold ring-1 ring-linea hover:bg-crema-oscuro">
+          Ver panel
+        </Link>
+        <Boton variante="secundario" className="px-3 py-2 text-sm" cargando={cambiar.isPending} onClick={() => cambiar.mutate({ id: c.id, archivado: false })}>
+          Recuperar
+        </Boton>
+      </span>
+      {cambiar.error && <Aviso>{mensaje(cambiar.error)}</Aviso>}
     </li>
   )
 }

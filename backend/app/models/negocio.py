@@ -69,6 +69,9 @@ class Negocio(Base):
     tf_al_limite: Mapped[str] = mapped_column(String, server_default="avisar")
     tf_cambio_de_horario: Mapped[bool] = mapped_column(server_default=text("true"))
     tf_condiciones: Mapped[str | None] = mapped_column(Text)
+    # Dado de baja desde el superadmin (migración 0033): no aparece, no toma reservas y
+    # su equipo no entra al panel, pero se conserva todo y se puede recuperar.
+    archivado_a: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Sin valor por defecto: se acuerda con cada complejo en el alta.
     horas_cancelacion: Mapped[int]
     # Reservas online solo con esta anticipación mínima (0 = sin mínimo, migración 0018).

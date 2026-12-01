@@ -48,6 +48,7 @@ def _complejo(session: Session, negocio: Negocio) -> esquemas.ComplejoAdmin:
         dueno_email=dueno.email if dueno else None,
         dueno_clave_definida=bool(dueno and dueno.password_hash),
         creado_a=negocio.creado_a,
+        archivado_a=negocio.archivado_a,
     )
 
 
@@ -119,11 +120,31 @@ def _buscar(session: Session, negocio_id: uuid.UUID) -> Negocio:
 
 @router.patch("/complejos/{negocio_id}")
 def cambiar_complejo(
-    negocio_id: uuid.UUID, cambios: esquemas.CambiosDeComplejo, _: Superadmin
+    negocio_id: uuid.UUID, cambios: esquemas.CambiosDeComplejo, usuario: Superadmin
 ) -> esquemas.ComplejoAdmin:
+    from app.services import actividad
+    from app.services.disponibilidad import ahora
+
     with sesion_admin() as s:
         negocio = _buscar(s, negocio_id)
-        for campo, valor in cambios.model_dump(exclude_unset=True).items():
+        valores = cambios.model_dump(exclude_unset=True)
+        archivar = valores.pop("archivado", None)
+        if archivar is not None and archivar != (negocio.archivado_a is not None):
+            # Archivar: deja de verse y de tomar reservas, y su equipo no entra al panel. No
+            # se borra nada: reservas, pagos e historial quedan y se puede recuperar.
+            negocio.archivado_a = ahora() if archivar else None
+            negocio.activo = not archivar
+            actividad.registrar(
+                s,
+                negocio.id,
+                actividad.Actor("superadmin", usuario.email, usuario.id),
+                "configuracion",
+                "complejo_archivado" if archivar else "complejo_recuperado",
+                "HayCanchas dio de baja (archivó) el complejo"
+                if archivar
+                else "HayCanchas recuperó el complejo",
+            )
+        for campo, valor in valores.items():
             setattr(negocio, campo, valor)
         s.commit()
         return _complejo(s, negocio)

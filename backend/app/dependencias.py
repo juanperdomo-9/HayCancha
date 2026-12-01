@@ -60,6 +60,12 @@ def acceso_panel(slug: str, usuario: UsuarioActual, session: SesionPublica) -> P
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No encontramos ese complejo.")
     if not (usuario.es_superadmin or usuario.negocio_id == negocio.id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "No tenés acceso a este complejo.")
+    # Un complejo archivado (dado de baja) solo lo ve HayCanchas.
+    if negocio.archivado_a is not None and not usuario.es_superadmin:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Este complejo está dado de baja. Si es un error, escribinos a HayCanchas.",
+        )
     return Panel(negocio, usuario)
 
 

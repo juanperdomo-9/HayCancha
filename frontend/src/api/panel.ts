@@ -101,6 +101,8 @@ export type ComplejoAdmin = {
   dueno_email: string | null
   dueno_clave_definida: boolean
   creado_a: string
+  /** Dado de baja (archivado): se puede recuperar. */
+  archivado_a?: string | null
 }
 
 export type AltaDeComplejo = {
@@ -355,7 +357,7 @@ export function useAltaDeComplejo() {
 export function useCambiarComplejo() {
   const cliente = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, ...cambios }: { id: string; estado_cuenta?: ComplejoAdmin['estado_cuenta']; activo?: boolean; plan?: string | null }) =>
+    mutationFn: ({ id, ...cambios }: { id: string; estado_cuenta?: ComplejoAdmin['estado_cuenta']; activo?: boolean; plan?: string | null; archivado?: boolean }) =>
       enviar<ComplejoAdmin>(`/admin/complejos/${id}`, 'PATCH', cambios),
     onSuccess: () => cliente.invalidateQueries({ queryKey: ['admin', 'complejos'] }),
   })

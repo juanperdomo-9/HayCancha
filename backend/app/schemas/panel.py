@@ -326,6 +326,8 @@ class ComplejoAdmin(BaseModel):
     dueno_email: str | None
     dueno_clave_definida: bool
     creado_a: datetime
+    # Archivado (dado de baja): se ve en la lista de archivados y se puede recuperar.
+    archivado_a: datetime | None = None
 
 
 class AltaDeComplejo(BaseModel):
@@ -359,6 +361,8 @@ class CambiosDeComplejo(BaseModel):
     estado_cuenta: Literal["al_dia", "atrasado", "suspendido"] | None = None
     activo: bool | None = None
     plan: TextoOpcional | None = None
+    # True: archivar (dar de baja, se puede deshacer); False: recuperar.
+    archivado: bool | None = None
 
 
 class FotoDelPanel(BaseModel):
