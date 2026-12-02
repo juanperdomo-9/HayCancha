@@ -77,6 +77,8 @@ def main(argv: list[str] | None = None) -> None:
     ejemplo = comandos.add_parser("cargar-ejemplo", help="carga El Potrero")
     ejemplo.add_argument("--reemplazar", action="store_true")
     comandos.add_parser("cargar-demo", help="complejos ficticios para los videos")
+    demo_gestion = comandos.add_parser("cargar-demo-gestion", help="complejo de demo con datos")
+    demo_gestion.add_argument("--reemplazar", action="store_true")
     superadmin = comandos.add_parser("crear-superadmin", help="crea un superadmin")
     superadmin.add_argument("--usuario", "--email", dest="usuario", required=True)
     comandos.add_parser("generar-clave", help="clave nueva para TOKEN_ENCRYPTION_KEY")
@@ -96,6 +98,16 @@ def main(argv: list[str] | None = None) -> None:
             negocios = cargar_demo(session)
         print("Complejos de la demo: " + ", ".join(n.nombre for n in negocios) + ".")
         print("Los demás complejos quedaron inactivos (solo en la base local).")
+    elif args.comando == "cargar-demo-gestion":
+        from app.demo_gestion import armar_informes, cargar_demo_gestion
+
+        with sesion_admin() as session, session.begin():
+            negocio = cargar_demo_gestion(session, reemplazar=args.reemplazar)
+            negocio_id, nombre, slug = negocio.id, negocio.nombre, negocio.slug
+        informes = armar_informes(negocio_id)
+        print(f"{nombre} ({slug}): suspendido, no aparece en la web.")
+        print("Se entra desde /admin, con Configurar.")
+        print(f"Informes armados: {informes}.")
     elif args.comando == "crear-superadmin":
         crear_superadmin(args.usuario)
     elif args.comando == "generar-clave":

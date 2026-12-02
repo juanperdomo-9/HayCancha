@@ -16,8 +16,10 @@ from app.models import (
     ConsultaSinRespuesta,
     Cumpleanos,
     Deporte,
+    DiaEspecial,
     Foto,
     Horario,
+    Informe,
     Negocio,
     Pago,
     Recurso,
@@ -116,6 +118,8 @@ def borrar_negocio(session: Session, negocio: Negocio) -> None:
     """Borra un complejo de prueba con todo lo suyo."""
     for tabla in (
         Actividad,
+        Informe,
+        DiaEspecial,
         Pago,
         ReservaAdicional,
         Reserva,
