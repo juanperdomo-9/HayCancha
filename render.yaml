@@ -60,6 +60,9 @@ services:
         sync: false
       - key: MP_WEBHOOK_SECRET
         sync: false
+      # Clave del cron gratuito (cron-job.org) que llama a POST /tareas/tick cada minuto.
+      - key: TAREAS_CLAVE
+        sync: false
       # ETAPA 1: Mercado Pago vuelve de la vinculación por la página (/api), así la cookie
       # de la vinculación es del mismo sitio. ETAPA 2: borrarla (queda
       # https://api.haycanchas.com.ar/mercadopago/callback) y cambiarla también en la app de MP.
@@ -117,42 +120,42 @@ services:
       - key: VITE_GOOGLE_MAPS_KEY
         sync: false
 
-  # --- Tarea de cada minuto: vence reservas impagas, reintenta devoluciones, renueva los
-  # permisos de Mercado Pago, completa las semanas de los turnos fijos y arma los informes.
-  # Usa las mismas variables que la API (no tiene plan gratis: se cobra por uso). ---
-  - type: cron
-    name: haycancha-tick
-    runtime: python
-    region: oregon
-    plan: starter
-    schedule: "* * * * *"
-    rootDir: backend
-    buildCommand: pip install uv && uv sync --frozen --no-dev
-    startCommand: uv run --frozen python -m app.jobs.tick
-    envVars:
-      - key: PYTHON_VERSION
-        value: 3.12.11
-      - key: DATABASE_URL
-        fromService: { type: web, name: haycancha-api, envVarKey: DATABASE_URL }
-      - key: DATABASE_URL_ADMIN
-        fromService: { type: web, name: haycancha-api, envVarKey: DATABASE_URL_ADMIN }
-      - key: JWT_SECRET
-        fromService: { type: web, name: haycancha-api, envVarKey: JWT_SECRET }
-      - key: FRONTEND_URL
-        value: https://haycanchas.com.ar
-      - key: APP_BASE_URL
-        value: https://api.haycanchas.com.ar
-      - key: TOKEN_ENCRYPTION_KEY
-        fromService: { type: web, name: haycancha-api, envVarKey: TOKEN_ENCRYPTION_KEY }
-      - key: MP_CLIENT_ID
-        fromService: { type: web, name: haycancha-api, envVarKey: MP_CLIENT_ID }
-      - key: MP_CLIENT_SECRET
-        fromService: { type: web, name: haycancha-api, envVarKey: MP_CLIENT_SECRET }
-      - key: EMAIL_API_KEY
-        fromService: { type: web, name: haycancha-api, envVarKey: EMAIL_API_KEY }
-      - key: LLM_API_KEY
-        fromService: { type: web, name: haycancha-api, envVarKey: LLM_API_KEY }
-      - key: LLM_BASE_URL
-        value: https://api.groq.com/openai/v1
-      - key: LLM_MODELO
-        value: openai/gpt-oss-120b
+  # --- Tarea de cada minuto: la llama gratis cron-job.org a POST /tareas/tick (ver
+  # docs/puesta-en-linea.md). Este cron job de Render haría lo mismo, pero se paga por uso
+  # (mínimo US$ 1 por mes): descomentarlo si alguna vez conviene. ---
+  # - type: cron
+  #   name: haycancha-tick
+  #   runtime: python
+  #   region: oregon
+  #   plan: starter
+  #   schedule: "* * * * *"
+  #   rootDir: backend
+  #   buildCommand: pip install uv && uv sync --frozen --no-dev
+  #   startCommand: uv run --frozen python -m app.jobs.tick
+  #   envVars:
+  #     - key: PYTHON_VERSION
+  #       value: 3.12.11
+  #     - key: DATABASE_URL
+  #       fromService: { type: web, name: haycancha-api, envVarKey: DATABASE_URL }
+  #     - key: DATABASE_URL_ADMIN
+  #       fromService: { type: web, name: haycancha-api, envVarKey: DATABASE_URL_ADMIN }
+  #     - key: JWT_SECRET
+  #       fromService: { type: web, name: haycancha-api, envVarKey: JWT_SECRET }
+  #     - key: FRONTEND_URL
+  #       value: https://haycanchas.com.ar
+  #     - key: APP_BASE_URL
+  #       value: https://api.haycanchas.com.ar
+  #     - key: TOKEN_ENCRYPTION_KEY
+  #       fromService: { type: web, name: haycancha-api, envVarKey: TOKEN_ENCRYPTION_KEY }
+  #     - key: MP_CLIENT_ID
+  #       fromService: { type: web, name: haycancha-api, envVarKey: MP_CLIENT_ID }
+  #     - key: MP_CLIENT_SECRET
+  #       fromService: { type: web, name: haycancha-api, envVarKey: MP_CLIENT_SECRET }
+  #     - key: EMAIL_API_KEY
+  #       fromService: { type: web, name: haycancha-api, envVarKey: EMAIL_API_KEY }
+  #     - key: LLM_API_KEY
+  #       fromService: { type: web, name: haycancha-api, envVarKey: LLM_API_KEY }
+  #     - key: LLM_BASE_URL
+  #       value: https://api.groq.com/openai/v1
+  #     - key: LLM_MODELO
+  #       value: openai/gpt-oss-120b

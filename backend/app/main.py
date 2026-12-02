@@ -22,6 +22,7 @@ from app.routers import (
     panel,
     publico,
     reservas_online,
+    tareas,
     turnos_fijos_publico,
     webhooks,
 )
@@ -42,6 +43,7 @@ app.include_router(asistente.router_panel)
 app.include_router(admin.router)
 app.include_router(interesados.router)
 app.include_router(compartir.router)
+app.include_router(tareas.router)
 
 # Logos y portadas subidos desde el panel.
 _archivos = get_settings().carpeta_archivos

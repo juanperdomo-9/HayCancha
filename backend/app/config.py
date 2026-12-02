@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     supabase_bucket: str = "archivos"
     # SOLO DESARROLLO: reservas online sin Mercado Pago, con un botón que simula el pago.
     pagos_simulados: bool = False
+    # Clave del cron externo que llama a POST /tareas/tick cada minuto (vacía: ruta apagada).
+    tareas_clave: str = ""
 
     # Clave Fernet para encriptar los tokens de Mercado Pago (python -m app.cli generar-clave).
     token_encryption_key: str = ""

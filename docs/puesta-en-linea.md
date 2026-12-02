@@ -89,3 +89,23 @@ uso). Para cobrar señas reales, la API en **Starter** (USD 7/mes) y Supabase **
 Superadmin → alta de un complejo → canchas, horarios, logo → el dueño recibe el email →
 vincula Mercado Pago → reserva desde el celular → paga con la cuenta de prueba → se
 confirma sola → email al dueño → cancelar a tiempo → se devuelve la seña.
+
+## Tarea periódica gratis con cron-job.org
+
+La tarea de cada minuto (vence reservas impagas, reintenta devoluciones, renueva los tokens de
+Mercado Pago, genera las fechas de los turnos fijos y arma los informes) no usa el cron job de
+Render, que se paga. La dispara cron-job.org, gratis, llamando a la API:
+
+1. Generá una clave al azar: `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+2. En Render → `haycancha-api` → Environment, agregá `TAREAS_CLAVE` con esa clave y guardá
+   (redespliega solo).
+3. En cron-job.org, creá una cuenta y un cronjob nuevo:
+   - URL: `https://api.haycanchas.com.ar/tareas/tick`
+   - Schedule: cada minuto.
+   - Advanced → Request method: `POST`; Headers: `X-Tareas-Clave` con la clave.
+   - Notificaciones: avisar si falla.
+4. Probalo con "Test run": tiene que responder `202`. En los logs de Render aparece `tick: ...`.
+
+Un `401` es la clave mal copiada; un `404`, que `TAREAS_CLAVE` no está cargada en Render.
+De paso, la llamada de cada minuto mantiene despierta la API del plan gratis (el plan gratis
+da 750 horas por mes: alcanza para un solo servicio prendido todo el mes).

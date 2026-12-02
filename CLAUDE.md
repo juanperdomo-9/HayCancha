@@ -55,7 +55,7 @@ La interfaz es en español de Argentina, con voseo ("Reservá", "Elegí un horar
   - Las extensiones van en el esquema `extensions`, como en Supabase. El rol `app_user` necesita ese esquema en su `search_path`.
   - Los tests automáticos usan un Postgres local descartable (`docker-compose.yml` en la raíz, puerto 5433, variable `TEST_DATABASE_URL`), nunca un proyecto de Supabase. Sin esa variable, los tests que necesitan base se saltean.
 - Dominios: `haycanchas.com.ar` (frontend) y `api.haycanchas.com.ar` (backend). Tienen que compartir dominio para que la cookie de sesión funcione.
-- Deploy: Render (web service para el backend, static site para el frontend, cron job para tareas periódicas), definido en `render.yaml` (Blueprint, región Oregon como Supabase). Pasos en `docs/puesta-en-linea.md`
+- Deploy: Render (web service para el backend, static site para el frontend). La tarea periódica (`app/jobs/tick.py`) la dispara gratis cron-job.org cada minuto con `POST /tareas/tick` y el header `X-Tareas-Clave` (`app/routers/tareas.py`); el cron job pago de Render queda comentado en `render.yaml`, definido en `render.yaml` (Blueprint, región Oregon como Supabase). Pasos en `docs/puesta-en-linea.md`
 - Webhooks en desarrollo local: túnel tipo ngrok
 
 ## Estructura del repo
@@ -120,6 +120,7 @@ Nunca subir secretos al repo. Mantener actualizados `backend/.env.example` y `fr
 | `APP_BASE_URL` | URL pública del backend (para `notification_url`) |
 | `FRONTEND_URL` | URL pública del frontend (para `back_urls`) |
 | `EMAIL_API_KEY`, `EMAIL_FROM` | Envío de emails con Resend (avisos al dueño e invitaciones). Sin clave, los emails se muestran en el log. `EMAIL_FROM` con el dominio verificado: `HayCancha <avisos@haycanchas.com.ar>` |
+| `TAREAS_CLAVE` | Clave del cron externo que llama a `POST /tareas/tick` (header `X-Tareas-Clave`). Vacía: la ruta está apagada |
 | `PAGOS_SIMULADOS` | Solo desarrollo: permite reservas online sin Mercado Pago, con un botón para simular el pago |
 | `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODELO` | Asistentes de IA (fase 3): proveedor compatible con OpenAI. Hoy Groq gratis (`https://api.groq.com/openai/v1`, `openai/gpt-oss-120b`) |
 
@@ -366,7 +367,7 @@ Hasta la puesta en línea, todo se desarrolla en local: la base es el Postgres d
 **Puesta en línea** (cuando haya que mostrarlo afuera o antes de cobrar señas reales; puede ir entre la fase 1 y la 2). Plan detallado en `docs/puesta-en-linea.md`: el dominio se delega a un DNS (Cloudflare) porque nic.ar no guarda registros, y los logos no pueden quedar en el disco de Render (se borra en cada deploy).
 - [ ] Dominio `haycanchas.com.ar` registrado en nic.ar
 - [ ] Proyectos `pruebas` y `produccion` en Supabase, conexión por el pooler, extensiones y migraciones aplicadas
-- [ ] Deploy en Render (backend, frontend y cron job) con `api.haycanchas.com.ar`
+- [ ] Deploy en Render (backend, frontend y la tarea periódica por cron-job.org) con `api.haycanchas.com.ar`
 
 **Fase 3: asistente de IA**
 - [ ] Carga de conocimiento por complejo en el panel
