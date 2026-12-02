@@ -17,6 +17,7 @@ from app.routers import (
     cobros,
     compartir,
     feriados,
+    gestion,
     interesados,
     panel,
     publico,
@@ -33,6 +34,7 @@ app.include_router(auth.router)
 app.include_router(panel.router)
 app.include_router(agenda.router)
 app.include_router(feriados.router)
+app.include_router(gestion.router)
 app.include_router(cobros.router)
 app.include_router(webhooks.router)
 app.include_router(asistente.router)

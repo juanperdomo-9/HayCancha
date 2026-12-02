@@ -6,6 +6,8 @@ import Ingresar from './pages/Ingresar'
 import Admin from './pages/admin/Admin'
 import Actividad from './pages/panel/Actividad'
 import Agenda from './pages/panel/Agenda'
+import Caja from './pages/panel/Caja'
+import Clientes from './pages/panel/Clientes'
 import Canchas from './pages/panel/Canchas'
 import Asistente from './pages/panel/Asistente'
 import Resultados from './pages/panel/Resultados'
@@ -39,6 +41,8 @@ export default function App() {
         <Route path="horarios" element={<Horarios />} />
         <Route path="feriados" element={<Feriados />} />
         <Route path="historias" element={<Historias />} />
+        <Route path="caja" element={<Caja />} />
+        <Route path="clientes" element={<Clientes />} />
         <Route path="reservas" element={<Reservas />} />
         <Route path="marca" element={<Marca />} />
         <Route path="equipo" element={<Equipo />} />

@@ -21,6 +21,8 @@ export type PanelResumen = {
   logo_url: string | null
   rol: Rol
   plan_pro: boolean
+  /** Lo que puede hacer quien entró (el dueño, todo). */
+  permisos: string[]
 }
 
 export type Configuracion = {
@@ -87,7 +89,9 @@ export type Franja = {
   precio_efectivo?: string | null
 }
 
-export type Integrante = { id: string; email: string; rol: Rol; activo: boolean; clave_definida: boolean }
+export type Integrante = { id: string; email: string; rol: Rol; activo: boolean; clave_definida: boolean; permisos: string[] }
+
+export type GrupoDePermisos = { grupo: string; permisos: { clave: string; texto: string }[]; por_defecto: string[] }
 
 export type ComplejoAdmin = {
   id: string
@@ -320,7 +324,7 @@ export function useEquipo(slug: string) {
 export function useInvitarEmpleado(slug: string) {
   const cliente = useQueryClient()
   return useMutation({
-    mutationFn: (email: string) => enviar<{ integrante: Integrante; link: string }>(`${base(slug)}/equipo`, 'POST', { email }),
+    mutationFn: (datos: { email: string; permisos: string[] }) => enviar<{ integrante: Integrante; link: string }>(`${base(slug)}/equipo`, 'POST', datos),
     onSuccess: () => cliente.invalidateQueries({ queryKey: ['panel', slug, 'equipo'] }),
   })
 }
@@ -334,8 +338,8 @@ export function useNuevoLink(slug: string) {
 export function useCambiarIntegrante(slug: string) {
   const cliente = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, activo }: { id: string; activo: boolean }) =>
-      enviar<Integrante>(`${base(slug)}/equipo/${id}`, 'PATCH', { activo }),
+    mutationFn: ({ id, ...cambios }: { id: string; activo?: boolean; permisos?: string[] }) =>
+      enviar<Integrante>(`${base(slug)}/equipo/${id}`, 'PATCH', cambios),
     onSuccess: () => cliente.invalidateQueries({ queryKey: ['panel', slug, 'equipo'] }),
   })
 }
@@ -653,4 +657,66 @@ export function useQuitarDia(slug: string) {
     mutationFn: (fecha: string) => pedir<void>(`${base(slug)}/feriados/${fecha}`, { method: 'DELETE' }),
     onSuccess: () => cliente.invalidateQueries({ queryKey: ['panel', slug, 'feriados'] }),
   })
+}
+
+// --- Permisos, caja y clientes ---
+
+/** `puede('caja.ver')`: si quien entró tiene ese permiso (el dueño, siempre). */
+export function usePuede(slug: string): (clave: string) => boolean {
+  const panel = usePanel(slug)
+  return (clave) => Boolean(panel.data?.permisos?.includes(clave))
+}
+
+export function useCatalogoDePermisos(slug: string) {
+  return useQuery({ queryKey: ['panel', slug, 'permisos'], queryFn: () => pedir<GrupoDePermisos[]>(`${base(slug)}/permisos`), staleTime: Infinity })
+}
+
+export type MovimientoDeCaja = {
+  momento: string
+  tipo: 'sena_online' | 'devolucion' | 'sena_efectivo' | 'saldo'
+  medio: 'efectivo' | 'transferencia' | 'mercado_pago' | 'otro'
+  monto: string
+  descripcion: string
+  reserva_id: string | null
+}
+
+export type Caja = {
+  desde: string
+  hasta: string
+  totales: Record<MovimientoDeCaja['medio'], string>
+  total: string
+  por_dia: ({ fecha: string } & Record<MovimientoDeCaja['medio'], string>)[]
+  movimientos: MovimientoDeCaja[]
+}
+
+export function useCaja(slug: string, desde: string, hasta: string) {
+  return useQuery({ queryKey: ['panel', slug, 'caja', desde, hasta], queryFn: () => pedir<Caja>(`${base(slug)}/caja?desde=${desde}&hasta=${hasta}`) })
+}
+
+export type ClienteResumen = {
+  id: string
+  nombre: string
+  telefono: string
+  email: string | null
+  reservas: number
+  faltas: number
+  cancelaciones: number
+  ultima: string | null
+  turno_fijo: boolean
+}
+
+export type ClienteDetalle = ClienteResumen & {
+  historial: { id: string; inicio: string; cancha: string; estado: string; asistencia: string | null; cancelada_por: string | null; precio: string | null; turno_fijo: boolean }[]
+}
+
+export function useClientes(slug: string, buscar: string) {
+  return useQuery({
+    queryKey: ['panel', slug, 'clientes', buscar],
+    queryFn: () => pedir<ClienteResumen[]>(`${base(slug)}/clientes${buscar ? `?buscar=${encodeURIComponent(buscar)}` : ''}`),
+    placeholderData: (anterior) => anterior,
+  })
+}
+
+export function useCliente(slug: string, id: string | null) {
+  return useQuery({ queryKey: ['panel', slug, 'clientes', 'uno', id], queryFn: () => pedir<ClienteDetalle>(`${base(slug)}/clientes/${id}`), enabled: Boolean(id) })
 }

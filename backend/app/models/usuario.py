@@ -1,6 +1,7 @@
 import uuid
 
 from sqlalchemy import CheckConstraint, ForeignKey, String, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, CreadoA, UuidPk
@@ -25,4 +26,12 @@ class Usuario(Base):
     password_hash: Mapped[str | None] = mapped_column(String)
     rol: Mapped[str] = mapped_column(String)
     activo: Mapped[bool] = mapped_column(server_default=text("true"))
+    # Lo que puede hacer un empleado (claves de app/permisos.py; migración 0034).
+    permisos: Mapped[list[str]] = mapped_column(
+        JSONB,
+        server_default=text(
+            '\'["agenda.ver", "reservas.crear", "reservas.modificar", '
+            '"reservas.cancelar", "turnos_fijos", "pagos.registrar", "historias"]\'::jsonb'
+        ),
+    )
     creado_a: Mapped[CreadoA]

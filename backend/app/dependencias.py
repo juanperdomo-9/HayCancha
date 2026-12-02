@@ -1,7 +1,8 @@
 """Quién está pidiendo y a qué puede entrar.
 
 - dueño: el panel completo de su complejo.
-- empleado: solo la agenda de su complejo (no la configuración ni los pagos).
+- empleado: lo que el dueño le haya dado (app/permisos.py), controlado ruta por ruta con
+  `requiere("clave")`. Marca, equipo, cobros y asistente son solo del dueño.
 - superadmin: cualquier complejo, más /admin.
 """
 
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.models import Negocio
+from app.permisos import ETIQUETAS, TODOS
 from app.services.auth import (
     COOKIE_SESION,
     TokenInvalido,
@@ -53,6 +55,23 @@ class Panel:
     def negocio_id(self) -> uuid.UUID:
         return self.negocio.id
 
+    @property
+    def permisos(self) -> frozenset[str]:
+        if self.usuario.rol != "empleado":
+            return TODOS
+        return frozenset(self.usuario.permisos or ()) & TODOS
+
+    def puede(self, clave: str) -> bool:
+        return clave in self.permisos
+
+    def exigir(self, clave: str) -> None:
+        if not self.puede(clave):
+            que = ETIQUETAS.get(clave, clave).lower()
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                f"No tenés permiso para {que}. Pedíselo al dueño del complejo.",
+            )
+
 
 def acceso_panel(slug: str, usuario: UsuarioActual, session: SesionPublica) -> Panel:
     negocio = session.scalar(select(Negocio).where(Negocio.slug == slug))
@@ -90,3 +109,14 @@ def solo_superadmin(usuario: UsuarioActual) -> Usuario:
 
 
 Superadmin = Annotated[Usuario, Depends(solo_superadmin)]
+
+
+def requiere(clave: str):
+    """Dependencia de una ruta del panel que exige ese permiso (el dueño y el superadmin
+    pasan siempre). Uso: `panel: requiere("agenda.ver")`."""
+
+    def acceso(panel: PanelActual) -> Panel:
+        panel.exigir(clave)
+        return panel
+
+    return Annotated[Panel, Depends(acceso)]

@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import sesion_de_negocio
-from app.dependencias import PanelActual
+from app.dependencias import requiere
 from app.models import (
     BloqueoFijo,
     Cliente,
@@ -81,7 +81,7 @@ def _hora(momento, negocio: Negocio) -> str:
 
 
 @router.get("/agenda")
-def ver_agenda(panel: PanelActual, fecha: date | None = None) -> esquemas.Agenda:
+def ver_agenda(panel: requiere("agenda.ver"), fecha: date | None = None) -> esquemas.Agenda:
     negocio = panel.negocio
     fecha = _validar_fecha(negocio, fecha)
     momento = ahora()
@@ -143,7 +143,9 @@ def ver_agenda(panel: PanelActual, fecha: date | None = None) -> esquemas.Agenda
 
 
 @router.get("/semana")
-def ver_semana(panel: PanelActual, desde: date | None = None) -> list[esquemas.DiaDeLaSemana]:
+def ver_semana(
+    panel: requiere("agenda.ver"), desde: date | None = None
+) -> list[esquemas.DiaDeLaSemana]:
     negocio = panel.negocio
     desde = _validar_fecha(negocio, desde)
     dias = []
@@ -263,7 +265,9 @@ def _cancha(s: Session, panel, recurso_id: uuid.UUID) -> tuple[Recurso, Deporte]
 
 
 @router.post("/reservas", status_code=status.HTTP_201_CREATED)
-def cargar_reserva(datos: esquemas.ReservaManual, panel: PanelActual) -> esquemas.ReservaDetalle:
+def cargar_reserva(
+    datos: esquemas.ReservaManual, panel: requiere("reservas.crear")
+) -> esquemas.ReservaDetalle:
     """Reserva de alguien que llamó o vino. Nace confirmada y ocupa el turno para la web."""
     with sesion_de_negocio(panel.negocio_id) as s:
         _, deporte = _cancha(s, panel, datos.recurso_id)
@@ -327,7 +331,7 @@ def _fijar_sena_en_efectivo(reserva: Reserva, monto: Decimal) -> None:
 
 
 @router.get("/reservas/{reserva_id}")
-def ver_reserva(reserva_id: uuid.UUID, panel: PanelActual) -> esquemas.ReservaDetalle:
+def ver_reserva(reserva_id: uuid.UUID, panel: requiere("agenda.ver")) -> esquemas.ReservaDetalle:
     with sesion_de_negocio(panel.negocio_id) as s:
         return _detalle(s, panel.negocio, _buscar_reserva(s, panel, reserva_id))
 
@@ -336,7 +340,7 @@ def ver_reserva(reserva_id: uuid.UUID, panel: PanelActual) -> esquemas.ReservaDe
 def cambiar_reserva(
     reserva_id: uuid.UUID,
     cambios: esquemas.CambiosDeReserva,
-    panel: PanelActual,
+    panel: requiere("agenda.ver"),
     tareas: BackgroundTasks,
 ) -> esquemas.ReservaDetalle:
     """Marcar si vino o no vino, y si el saldo se cobró en la cancha."""
@@ -347,6 +351,10 @@ def cambiar_reserva(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "Solo se marcan las reservas confirmadas."
             )
         valores = cambios.model_dump(exclude_unset=True)
+        if "asistencia" in valores:
+            panel.exigir("reservas.modificar")
+        if valores.keys() & {"cobro", "saldo_cobrado", "saldo_en_efectivo", "sena_efectivo"}:
+            panel.exigir("pagos.registrar")
         antes = {
             "asistencia": reserva.asistencia,
             "sena": reserva.sena,
@@ -472,7 +480,9 @@ def _registrar_cambios(s: Session, panel, reserva: Reserva, antes: dict) -> None
 
 @router.put("/reservas/{reserva_id}/adicionales")
 def cambiar_adicionales(
-    reserva_id: uuid.UUID, pedidos: list[esquemas.PedidoDeAdicional], panel: PanelActual
+    reserva_id: uuid.UUID,
+    pedidos: list[esquemas.PedidoDeAdicional],
+    panel: requiere("reservas.modificar"),
 ) -> esquemas.ReservaDetalle:
     """Lo que el jugador pidió aparte (o sumó en la cancha). Se cobra con el saldo."""
     with sesion_de_negocio(panel.negocio_id) as s:
@@ -492,7 +502,9 @@ def cambiar_adicionales(
 
 @router.post("/reservas/{reserva_id}/cancelar")
 def cancelar_reserva(
-    reserva_id: uuid.UUID, panel: PanelActual, datos: esquemas.Cancelacion | None = None
+    reserva_id: uuid.UUID,
+    panel: requiere("reservas.cancelar"),
+    datos: esquemas.Cancelacion | None = None,
 ) -> esquemas.ReservaDetalle:
     """Cancela una reserva o levanta un bloqueo, con sus espejos de canchas combinadas.
     Si la seña se pagó online, se devuelve salvo que el dueño elija no hacerlo."""
@@ -537,7 +549,7 @@ def cancelar_reserva(
 
 @router.post("/reservas/{reserva_id}/mover")
 def mover_reserva(
-    reserva_id: uuid.UUID, destino: esquemas.Movimiento, panel: PanelActual
+    reserva_id: uuid.UUID, destino: esquemas.Movimiento, panel: requiere("reservas.modificar")
 ) -> esquemas.ReservaDetalle:
     """A otra cancha del mismo deporte y/o a otro horario libre."""
     with sesion_de_negocio(panel.negocio_id) as s:
@@ -599,7 +611,9 @@ def mover_reserva(
 
 
 @router.post("/bloqueos")
-def bloquear(datos: esquemas.Bloqueo, panel: PanelActual) -> esquemas.ResultadoDeBloqueo:
+def bloquear(
+    datos: esquemas.Bloqueo, panel: requiere("reservas.crear")
+) -> esquemas.ResultadoDeBloqueo:
     """Cierra uno o varios turnos (torneo, lluvia, mantenimiento). Los que ya están
     ocupados se saltean: se informan como omitidos."""
     bloqueados = omitidos = 0
@@ -694,7 +708,7 @@ def _nombres_de_canchas(s: Session, negocio_id: uuid.UUID) -> dict[uuid.UUID, st
 
 
 @router.get("/bloqueos-fijos")
-def ver_bloqueos_fijos(panel: PanelActual) -> list[esquemas.BloqueoFijo]:
+def ver_bloqueos_fijos(panel: requiere("turnos_fijos")) -> list[esquemas.BloqueoFijo]:
     with sesion_de_negocio(panel.negocio_id) as s:
         canchas = _nombres_de_canchas(s, panel.negocio_id)
         filas = s.scalars(
@@ -707,7 +721,7 @@ def ver_bloqueos_fijos(panel: PanelActual) -> list[esquemas.BloqueoFijo]:
 
 @router.post("/bloqueos-fijos", status_code=status.HTTP_201_CREATED)
 def crear_bloqueo_fijo(
-    datos: esquemas.NuevoBloqueoFijo, panel: PanelActual
+    datos: esquemas.NuevoBloqueoFijo, panel: requiere("turnos_fijos")
 ) -> esquemas.BloqueoFijoCreado:
     """Bloquea ese día y horario todas las semanas. No cancela reservas que ya existan:
     avisa cuántas hay en las próximas 8 semanas para que el dueño decida."""
@@ -754,7 +768,7 @@ def crear_bloqueo_fijo(
 
 
 @router.delete("/bloqueos-fijos/{bloqueo_id}", status_code=status.HTTP_204_NO_CONTENT)
-def borrar_bloqueo_fijo(bloqueo_id: uuid.UUID, panel: PanelActual) -> None:
+def borrar_bloqueo_fijo(bloqueo_id: uuid.UUID, panel: requiere("turnos_fijos")) -> None:
     with sesion_de_negocio(panel.negocio_id) as s:
         bloqueo = s.scalar(
             select(BloqueoFijo).where(
@@ -825,7 +839,9 @@ def _turno_fijo(
 
 
 @router.get("/turnos-fijos")
-def ver_turnos_fijos(panel: PanelActual, todos: bool = False) -> list[esquemas.TurnoFijo]:
+def ver_turnos_fijos(
+    panel: requiere("turnos_fijos"), todos: bool = False
+) -> list[esquemas.TurnoFijo]:
     """Los activos (con todos=true, también los dados de baja)."""
     with sesion_de_negocio(panel.negocio_id) as s:
         canchas = _nombres_de_canchas(s, panel.negocio_id)
@@ -857,7 +873,7 @@ def _texto_de_fijo(fijo: TurnoFijo, canchas: dict[uuid.UUID, str]) -> str:
 
 @router.patch("/turnos-fijos/{turno_fijo_id}")
 def cambiar_turno_fijo(
-    turno_fijo_id: uuid.UUID, cambios: esquemas.CambiosDeTurnoFijo, panel: PanelActual
+    turno_fijo_id: uuid.UUID, cambios: esquemas.CambiosDeTurnoFijo, panel: requiere("turnos_fijos")
 ) -> esquemas.TurnoFijoCreado:
     """Cambiar el titular (las fechas que vienen pasan a su nombre) o el día, la hora o la
     cancha (se liberan las fechas viejas y se reservan las nuevas)."""
@@ -942,7 +958,9 @@ def cambiar_turno_fijo(
 
 
 @router.post("/turnos-fijos/{turno_fijo_id}/reactivar")
-def reactivar_turno_fijo(turno_fijo_id: uuid.UUID, panel: PanelActual) -> esquemas.TurnoFijoCreado:
+def reactivar_turno_fijo(
+    turno_fijo_id: uuid.UUID, panel: requiere("turnos_fijos")
+) -> esquemas.TurnoFijoCreado:
     """Recuperar un turno fijo dado de baja: se vuelven a reservar las semanas que vienen."""
     from app.services.turnos_fijos import reactivar
 
@@ -974,7 +992,7 @@ def reactivar_turno_fijo(turno_fijo_id: uuid.UUID, panel: PanelActual) -> esquem
 
 @router.get("/turnos-fijos/{turno_fijo_id}/historial")
 def historial_de_turno_fijo(
-    turno_fijo_id: uuid.UUID, panel: PanelActual
+    turno_fijo_id: uuid.UUID, panel: requiere("turnos_fijos")
 ) -> list[esquemas.FechaDeTurnoFijo]:
     """Todas sus fechas: jugadas, liberadas por el jugador, faltas y las que vienen."""
     with sesion_de_negocio(panel.negocio_id) as s:
@@ -999,7 +1017,7 @@ def historial_de_turno_fijo(
 
 @router.post("/turnos-fijos", status_code=status.HTTP_201_CREATED)
 def crear_turno_fijo(
-    datos: esquemas.NuevoTurnoFijo, panel: PanelActual
+    datos: esquemas.NuevoTurnoFijo, panel: requiere("turnos_fijos")
 ) -> esquemas.TurnoFijoCreado:
     """Reserva ese turno a nombre del cliente todas las semanas (las próximas 4, y la tarea
     periódica sigue con las demás). Las fechas que ya están ocupadas se saltean."""
@@ -1056,7 +1074,7 @@ def crear_turno_fijo(
 
 
 @router.delete("/turnos-fijos/{turno_fijo_id}", status_code=status.HTTP_204_NO_CONTENT)
-def liberar_turno_fijo(turno_fijo_id: uuid.UUID, panel: PanelActual) -> None:
+def liberar_turno_fijo(turno_fijo_id: uuid.UUID, panel: requiere("turnos_fijos")) -> None:
     """Liberar para siempre: cancela las reservas que vienen y no crea más."""
     from app.services.turnos_fijos import dar_de_baja
 
@@ -1090,7 +1108,7 @@ def liberar_turno_fijo(turno_fijo_id: uuid.UUID, panel: PanelActual) -> None:
 
 @router.get("/historia")
 def disponibilidad_para_historia(
-    panel: PanelActual, fecha: date | None = None
+    panel: requiere("historias"), fecha: date | None = None
 ) -> esquemas.DisponibilidadParaHistoria:
     """Los horarios libres de cada cancha ese día, consultados en el momento (sin reservas,
     bloqueos, turnos cerrados por un feriado ni los que ya empezaron)."""

@@ -41,6 +41,9 @@ class Usuario:
     password_hash: str | None
     rol: str
     activo: bool
+    # Lo que puede hacer un empleado (claves de app/permisos.py). Al dueño y al
+    # superadmin no se les mira.
+    permisos: tuple[str, ...] | list[str] = ()
 
     @property
     def es_superadmin(self) -> bool:

@@ -153,7 +153,7 @@ Claves primarias `uuid` con `gen_random_uuid()`. Fechas con hora en `timestamptz
 | Tabla | Campos principales |
 | --- | --- |
 | `negocios` | `id`, `slug` (único), `nombre`, `rubro` (`deportes` por ahora), `logo_url`, `portada_url`, `color_primario`, `color_secundario`, `zona_horaria` (por defecto `America/Argentina/Buenos_Aires`), `direccion`, `barrio`, `servicios` (lista de textos: "Vestuarios", "Estacionamiento"…), `reglas` (reglas del predio que el jugador ve antes de pagar), `sena_tipo` (`fija` o `porcentaje`, por defecto `porcentaje`), `sena_valor` (por defecto 20: lo habitual es 20%, pero lo decide cada complejo), `minutos_para_pagar` (por defecto 10), `cargo_servicio_pct` (comisión de Mercado Pago con IVA que paga el jugador encima de la seña; por defecto 7,61 = 6,29% + IVA cobrando al instante; 0 sin cargo), `cargo_dentro_de_sena` (el jugador ve una sola seña con el cargo adentro; por dentro no cambia nada), `horas_cancelacion` (**sin valor por defecto**: se acuerda con cada complejo y es obligatorio en el alta), `plan`, `estado_cuenta` (`al_dia`, `atrasado`, `suspendido`), `mp_user_id`, `mp_access_token_enc`, `mp_refresh_token_enc`, `mp_token_vence_a`, `activo`, `creado_a` |
-| `usuarios` | `id`, `negocio_id` (null solo para superadmin), `email` (único), `password_hash`, `rol` (`superadmin`, `dueno`, `empleado`) |
+| `usuarios` | `id`, `negocio_id` (null solo para superadmin), `email` (único), `password_hash`, `rol` (`superadmin`, `dueno`, `empleado`), `permisos` (jsonb: lista de claves de `app/permisos.py`; solo cuenta para empleados, el dueño y el superadmin tienen todo) |
 | `deportes` | `id`, `codigo` (único: `futbol5`, `futbol7`, `futbol11`, `padel`, `tenis`, `basquet`, `voley`…), `nombre`, `duracion_sugerida_min`. Tabla global, sin `negocio_id`: se amplía agregando filas, sin cambiar código |
 | `recursos` | `id`, `negocio_id`, `deporte_id`, `nombre` ("Cancha 1", "Pádel 2"), `caracteristicas` (texto libre: "techada", "sintético", "blindex"), `activo` |
 | `horarios` | `id`, `negocio_id`, `recurso_id`, `dia_semana` (0 = lunes … 6 = domingo, como `weekday()` de Python), `desde`, `hasta` (hora local del negocio; si `hasta` <= `desde`, la franja termina al día siguiente: 18:00 a 02:00, o 09:00 a 00:00 para cerrar a medianoche), `duracion_turno_min` (por defecto, la sugerida del deporte), `precio`. Una cancha puede tener varias franjas por día con precios distintos (por ejemplo, más cara de noche). **Vigencia:** `vigente_desde`/`vigente_hasta` (null: sin límite); toda lectura filtra con `models.horario.vigente_en(fecha)`. Guardar con `vigente_desde` (hoy o más adelante) cierra la versión que rige el día antes, reemplaza lo programado desde esa fecha y queda el historial (`GET /panel/:slug/canchas/:id/precios`). Las reservas ya hechas desde esa fecha (también de turnos fijos, sin cumpleaños) toman el precio nuevo con `services/precios.actualizar_reservas`; la seña no cambia y el saldo se recalcula |
@@ -277,7 +277,8 @@ Si en el aviso falta alguno de los valores del manifest (por ejemplo, `x-request
   - mover a otra cancha o a otro horario libre.
 - **Reserva cargada a mano**: nombre, teléfono y, si corresponde, si dejó seña en efectivo. Queda confirmada al instante y ocupa el turno para la página y el asistente, así nunca se pisa una reserva telefónica con una online.
 - **Bloquear horarios**: uno o varios turnos, o el día completo, con motivo.
-- Los empleados ven y manejan la agenda, pero no la configuración ni los pagos.
+- **Permisos por empleado:** el dueño elige en Equipo qué puede hacer cada empleado (`usuarios.permisos`, catálogo en `app/permisos.py`: agenda y reservas, caja y cobros, precios, canchas, estadísticas, clientes, configuración, historial, historias). El backend los exige con `requiere("clave")` en `app/dependencias.py` (403 sin el permiso) y el frontend oculta secciones y botones con `usePuede`. Un empleado nuevo arranca con agenda, reservas, turnos fijos, cobro en la cancha e historias. Tu página, Equipo, Cobros (Mercado Pago) y Asistente son solo del dueño. Cada cambio de permisos queda en el historial.
+- **Caja** (`/panel/:slug/caja`): lo que entró por forma de pago (señas online, señas en efectivo, saldo en efectivo y por transferencia, devoluciones que restan), por día, semana o mes. **Clientes** (`/panel/:slug/clientes`): buscador y la ficha de cada jugador con reservas, faltas, cancelaciones e historial (`app/routers/gestion.py`).
 - Canchas (cada una con su deporte), horarios, duración de turno, precios, seña y política de cancelación
 - Marca: logo, portada y colores
 - Vincular Mercado Pago
@@ -322,7 +323,7 @@ Si en el aviso falta alguno de los valores del manifest (por ejemplo, `x-request
 - Un complejo con canchas de fútbol y de pádel muestra cada deporte con su duración y su precio.
 - Una reserva cargada a mano o un bloqueo ocupan el turno: la página y el asistente ya no lo ofrecen, y una reserva online en ese horario falla.
 - La agenda muestra cada turno con el estado correcto (libre, pendiente, reservado, bloqueado) y el nombre del jugador.
-- Un empleado ve la agenda, pero no puede entrar a la configuración ni a los pagos.
+- Un empleado sin un permiso recibe 403 en esos endpoints y con el permiso pasa; el dueño pasa siempre (`test_permisos.py`).
 - Aislamiento: con `app.negocio_id` de un negocio no se leen ni escriben datos de otro.
 - Webhook con firma inválida: 401.
 - Webhook repetido: el turno se confirma una sola vez y hay un solo registro en `pagos`.

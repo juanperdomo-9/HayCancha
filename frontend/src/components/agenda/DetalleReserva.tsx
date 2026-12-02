@@ -12,7 +12,7 @@ import {
   useReserva,
 } from '../../api/agenda'
 import { mensaje } from '../../api/client'
-import { useAdicionales } from '../../api/panel'
+import { useAdicionales, usePuede } from '../../api/panel'
 import { fechaLarga, plata } from '../../utils/formato'
 import { urlLlamar, urlWhatsapp } from '../../utils/telefono'
 import { Aviso, Boton, Campo } from '../ui/Formulario'
@@ -41,6 +41,7 @@ function Detalle({ slug, r, agenda, onListo }: { slug: string; r: ReservaDetalle
   // Si la seña se pagó online, al cancelar se devuelve salvo que el dueño lo destilde.
   const [devolverSena, setDevolverSena] = useState(true)
   const [confirmarCancelacion, setConfirmarCancelacion] = useState(false)
+  const puede = usePuede(slug)
   const [moviendo, setMoviendo] = useState(false)
   const [cobrando, setCobrando] = useState(false)
   const activa = r.estado === 'confirmada' || r.estado === 'pendiente_pago'
@@ -121,7 +122,7 @@ function Detalle({ slug, r, agenda, onListo }: { slug: string; r: ReservaDetalle
               {r.sena_online && ' (Mercado Pago)'}
             </dd>
           </div>
-          {r.estado === 'confirmada' && !r.sena_online && <EditarSena slug={slug} reservaId={r.id} sena={r.sena} />}
+          {r.estado === 'confirmada' && !r.sena_online && puede('pagos.registrar') && <EditarSena slug={slug} reservaId={r.id} sena={r.sena} />}
           {r.devolucion && (
             <div className="flex justify-between">
               <dt className="text-gris">Devolución de la seña</dt>
@@ -148,12 +149,13 @@ function Detalle({ slug, r, agenda, onListo }: { slug: string; r: ReservaDetalle
         </dl>
       )}
 
-      {r.cliente && (r.estado === 'confirmada' || r.estado === 'pendiente_pago') && !r.saldo_cobrado && (
+      {r.cliente && (r.estado === 'confirmada' || r.estado === 'pendiente_pago') && !r.saldo_cobrado && puede('reservas.modificar') && (
         <EditarAdicionales slug={slug} reservaId={r.id} pedidos={r.adicionales ?? []} />
       )}
 
       {r.estado === 'confirmada' && (
         <div className="grid gap-2">
+          {puede('reservas.modificar') && (
           <div className="grid grid-cols-2 gap-2">
             {(
               [
@@ -169,7 +171,7 @@ function Detalle({ slug, r, agenda, onListo }: { slug: string; r: ReservaDetalle
                 onClick={() => {
                   cambiar.mutate({ id: r.id, asistencia: r.asistencia === valor ? null : valor })
                   // Si vino y falta cobrar, se pregunta cómo pagó el resto.
-                  if (valor === 'vino' && r.asistencia !== 'vino' && !r.saldo_cobrado && Number(r.saldo) > 0) setCobrando(true)
+                  if (valor === 'vino' && r.asistencia !== 'vino' && !r.saldo_cobrado && Number(r.saldo) > 0 && puede('pagos.registrar')) setCobrando(true)
                 }}
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-superficie px-3 py-2.5 font-semibold ring-1 ring-linea aria-pressed:bg-noche aria-pressed:text-crema aria-pressed:ring-noche"
               >
@@ -178,7 +180,8 @@ function Detalle({ slug, r, agenda, onListo }: { slug: string; r: ReservaDetalle
               </button>
             ))}
           </div>
-          {r.saldo_cobrado ? (
+          )}
+          {!puede('pagos.registrar') ? null : r.saldo_cobrado ? (
             <Boton variante="suave" cargando={cambiar.isPending} onClick={() => cambiar.mutate({ id: r.id, saldo_cobrado: false, saldo_en_efectivo: false })}>
               Marcar saldo como no cobrado
             </Boton>
@@ -192,7 +195,7 @@ function Detalle({ slug, r, agenda, onListo }: { slug: string; r: ReservaDetalle
         </div>
       )}
 
-      {activa && !moviendo && (
+      {activa && !moviendo && puede('reservas.modificar') && (
         <Boton variante="secundario" onClick={() => setMoviendo(true)}>
           Mover a otra cancha u horario
         </Boton>
@@ -202,6 +205,7 @@ function Detalle({ slug, r, agenda, onListo }: { slug: string; r: ReservaDetalle
       {error && <Aviso>{mensaje(error)}</Aviso>}
 
       {(activa || (r.estado === 'bloqueada' && !r.espejo)) &&
+        puede('reservas.cancelar') &&
         (confirmarCancelacion ? (
           <div className="grid gap-2 rounded-xl bg-red-50 p-4 ring-1 ring-red-200">
             <p className="text-sm text-red-900">
@@ -227,7 +231,7 @@ function Detalle({ slug, r, agenda, onListo }: { slug: string; r: ReservaDetalle
             {r.estado === 'bloqueada' ? 'Desbloquear' : r.turno_fijo_id ? 'Liberar este día' : 'Cancelar reserva'}
           </Boton>
         ))}
-      {r.turno_fijo_id && r.turno_fijo && !r.turno_fijo.includes('dado de baja') && <LiberarParaSiempre slug={slug} id={r.turno_fijo_id} texto={r.turno_fijo} onListo={onListo} />}
+      {r.turno_fijo_id && r.turno_fijo && !r.turno_fijo.includes('dado de baja') && puede('turnos_fijos') && <LiberarParaSiempre slug={slug} id={r.turno_fijo_id} texto={r.turno_fijo} onListo={onListo} />}
     </div>
   )
 }

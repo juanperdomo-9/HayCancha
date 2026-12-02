@@ -138,6 +138,8 @@ class PanelResumen(BaseModel):
     rol: Rol
     # Si tiene el Plan Pro (métricas del mes). Lo habilita HayCanchas desde el superadmin.
     plan_pro: bool = False
+    # Lo que puede hacer quien entra (el dueño y el superadmin, todo).
+    permisos: list[str] = []
 
 
 # --- Canchas y horarios ---
@@ -292,10 +294,24 @@ class Integrante(BaseModel):
     rol: Rol
     activo: bool
     clave_definida: bool
+    permisos: list[str] = []
+
+
+class Permiso(BaseModel):
+    clave: str
+    texto: str
+
+
+class GrupoDePermisos(BaseModel):
+    grupo: str
+    permisos: list[Permiso]
+    por_defecto: list[str]
 
 
 class NuevoIntegrante(BaseModel):
     email: EmailStr
+    # Sin permisos: los de siempre (la agenda y cobrar en la cancha).
+    permisos: list[str] | None = Field(default=None, max_length=40)
 
 
 class IntegranteConLink(BaseModel):
@@ -308,7 +324,8 @@ class LinkDeInvitacion(BaseModel):
 
 
 class CambiosDeIntegrante(BaseModel):
-    activo: bool
+    activo: bool | None = None
+    permisos: list[str] | None = Field(default=None, max_length=40)
 
 
 # --- Superadmin ---

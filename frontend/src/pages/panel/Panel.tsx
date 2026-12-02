@@ -1,8 +1,8 @@
-import { BarChart3, Bot, CalendarDays, Flag, History, Images, LogOut, Menu, X, Clock, CreditCard, Palette, Shield, SquareStack, Users, Wallet } from 'lucide-react'
+import { Banknote, BarChart3, Bot, CalendarDays, Contact, Flag, History, Images, LogOut, Menu, X, Clock, CreditCard, Palette, Shield, SquareStack, Users, Wallet } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, Navigate, NavLink, Outlet, useNavigate, useParams } from 'react-router'
+import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router'
 
 import { ErrorApi, mensaje } from '../../api/client'
 import { inicioDe, usePanel, useSalir, type UsuarioSesion } from '../../api/panel'
@@ -23,19 +23,22 @@ export default function Panel() {
   return <RequiereSesion>{(yo) => <PanelDelComplejo slug={slug} yo={yo} />}</RequiereSesion>
 }
 
+// permiso: la clave que hace falta (app/permisos.py); 'dueno': solo el dueño.
 const SECCIONES = [
-  { ruta: '', nombre: 'Agenda', icono: CalendarDays, soloDueno: false },
-  { ruta: 'historias', nombre: 'Historias', icono: Images, soloDueno: false },
-  { ruta: 'resultados', nombre: 'Resultados', icono: BarChart3, soloDueno: true },
-  { ruta: 'canchas', nombre: 'Canchas', icono: SquareStack, soloDueno: true },
-  { ruta: 'horarios', nombre: 'Horarios y precios', icono: Clock, soloDueno: true },
-  { ruta: 'feriados', nombre: 'Feriados', icono: Flag, soloDueno: true },
-  { ruta: 'reservas', nombre: 'Seña y cancelación', icono: Wallet, soloDueno: true },
-  { ruta: 'marca', nombre: 'Tu página', icono: Palette, soloDueno: true },
-  { ruta: 'equipo', nombre: 'Equipo', icono: Users, soloDueno: true },
-  { ruta: 'cobros', nombre: 'Cobros', icono: CreditCard, soloDueno: true },
-  { ruta: 'asistente', nombre: 'Asistente', icono: Bot, soloDueno: true },
-  { ruta: 'actividad', nombre: 'Historial', icono: History, soloDueno: true },
+  { ruta: '', nombre: 'Agenda', icono: CalendarDays, permiso: 'agenda.ver' },
+  { ruta: 'caja', nombre: 'Caja', icono: Banknote, permiso: 'caja.ver' },
+  { ruta: 'clientes', nombre: 'Clientes', icono: Contact, permiso: 'clientes.ver' },
+  { ruta: 'historias', nombre: 'Historias', icono: Images, permiso: 'historias' },
+  { ruta: 'resultados', nombre: 'Resultados', icono: BarChart3, permiso: 'estadisticas' },
+  { ruta: 'canchas', nombre: 'Canchas', icono: SquareStack, permiso: 'canchas.ver' },
+  { ruta: 'horarios', nombre: 'Horarios y precios', icono: Clock, permiso: 'precios.ver' },
+  { ruta: 'feriados', nombre: 'Feriados', icono: Flag, permiso: 'config.feriados' },
+  { ruta: 'reservas', nombre: 'Seña y cancelación', icono: Wallet, permiso: 'config.cancelacion' },
+  { ruta: 'marca', nombre: 'Tu página', icono: Palette, permiso: 'dueno' },
+  { ruta: 'equipo', nombre: 'Equipo', icono: Users, permiso: 'dueno' },
+  { ruta: 'cobros', nombre: 'Cobros', icono: CreditCard, permiso: 'dueno' },
+  { ruta: 'asistente', nombre: 'Asistente', icono: Bot, permiso: 'dueno' },
+  { ruta: 'actividad', nombre: 'Historial', icono: History, permiso: 'actividad.ver' },
 ]
 
 function PanelDelComplejo({ slug, yo }: { slug: string; yo: UsuarioSesion }) {
@@ -58,7 +61,7 @@ function PanelDelComplejo({ slug, yo }: { slug: string; yo: UsuarioSesion }) {
   }
 
   const esDueno = panel.rol !== 'empleado'
-  const secciones = SECCIONES.filter((s) => esDueno || !s.soloDueno)
+  const secciones = SECCIONES.filter((s) => (s.permiso === 'dueno' ? esDueno : panel.permisos?.includes(s.permiso)))
 
   return (
     <TemaComplejo color={panel.color_primario} secundario={panel.color_secundario} className="min-h-dvh bg-crema text-noche">
@@ -133,7 +136,7 @@ function PanelDelComplejo({ slug, yo }: { slug: string; yo: UsuarioSesion }) {
         document.body,
       )}
       <main className="mx-auto max-w-6xl px-4 pt-7 pb-16 sm:px-8">
-        <Outlet />
+        <Contenido slug={slug} secciones={secciones} />
       </main>
     </TemaComplejo>
   )
@@ -220,4 +223,15 @@ function MenuDelCelular({
       </motion.aside>
     </div>
   )
+}
+
+/** La sección elegida. Si quien entra no tiene la agenda, va a la primera que sí tenga. */
+function Contenido({ slug, secciones }: { slug: string; secciones: typeof SECCIONES }) {
+  const { pathname } = useLocation()
+  const ruta = pathname.replace(`/panel/${slug}`, '').replace(/^\/|\/$/g, '')
+  if (ruta === '' && !secciones.some((s) => s.ruta === '')) {
+    if (secciones.length) return <Navigate to={`/panel/${slug}/${secciones[0].ruta}`} replace />
+    return <p className="rounded-2xl bg-cal p-5 text-gris ring-1 ring-linea">Todavía no tenés permisos en este complejo. Pedíselos al dueño.</p>
+  }
+  return <Outlet />
 }

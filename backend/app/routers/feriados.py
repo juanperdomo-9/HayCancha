@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 
 from app.data.feriados_ar import del_anio
 from app.db import sesion_de_negocio
-from app.dependencias import PanelDeConfiguracion
+from app.dependencias import requiere
 from app.models import Reserva
 from app.models.dia_especial import DiaEspecial
 from app.schemas import feriados as esquemas
@@ -66,7 +66,7 @@ def _del_calendario(s, panel, fecha, nombre, origen, tipo, dia: DiaEspecial | No
 
 @router.get("")
 def ver_calendario(
-    panel: PanelDeConfiguracion, anio: int | None = None
+    panel: requiere("config.feriados"), anio: int | None = None
 ) -> list[esquemas.DiaDelCalendario]:
     """Los feriados nacionales del año y los días propios, con su configuración."""
     anio = anio or hoy_en_el_negocio(panel.negocio).year
@@ -112,7 +112,7 @@ def _texto(datos: esquemas.ConfiguracionDelDia) -> str:
 
 @router.put("/{fecha}")
 def configurar_dia(
-    fecha: date, datos: esquemas.ConfiguracionDelDia, panel: PanelDeConfiguracion
+    fecha: date, datos: esquemas.ConfiguracionDelDia, panel: requiere("config.feriados")
 ) -> esquemas.DiaDelCalendario:
     """Configura (o agrega, si no es feriado nacional) un día especial."""
     if (datos.desde is None) != (datos.hasta is None):
@@ -169,7 +169,7 @@ def configurar_dia(
 
 
 @router.delete("/{fecha}", status_code=status.HTTP_204_NO_CONTENT)
-def quitar_dia(fecha: date, panel: PanelDeConfiguracion) -> None:
+def quitar_dia(fecha: date, panel: requiere("config.feriados")) -> None:
     """Vuelve a ser un día normal (un día propio desaparece del calendario)."""
     with sesion_de_negocio(panel.negocio_id) as s:
         dia = s.scalar(

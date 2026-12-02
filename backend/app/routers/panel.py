@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from app.db import sesion_de_negocio
-from app.dependencias import PanelActual, PanelDeConfiguracion
+from app.dependencias import PanelActual, PanelDeConfiguracion, requiere
 from app.models import (
     Adicional,
     Cumpleanos,
@@ -25,6 +25,7 @@ from app.models import (
     Usuario,
 )
 from app.models.horario import vigente_en
+from app.permisos import CATALOGO, ETIQUETAS, POR_DEFECTO, TODOS
 from app.schemas import panel as esquemas
 from app.services import actividad, email
 from app.services.archivos import ArchivoInvalido, borrar_imagen, guardar_imagen
@@ -57,6 +58,7 @@ def ver_panel(panel: PanelActual) -> esquemas.PanelResumen:
         logo_url=n.logo_url,
         rol=panel.usuario.rol,
         plan_pro=n.plan == PLAN_PRO,
+        permisos=sorted(panel.permisos),
     )
 
 
@@ -66,7 +68,7 @@ PLAN_PRO = "pro"
 
 
 @router.get("/resultados")
-def ver_resultados(panel: PanelDeConfiguracion, mes: str | None = None) -> esquemas.Resultados:
+def ver_resultados(panel: requiere("estadisticas"), mes: str | None = None) -> esquemas.Resultados:
     """Métricas de un mes ("2026-10"; sin mes, el actual). Solo con el Plan Pro."""
     negocio = panel.negocio
     if negocio.plan != PLAN_PRO:
@@ -96,15 +98,19 @@ def ver_resultados(panel: PanelDeConfiguracion, mes: str | None = None) -> esque
 
 
 @router.get("/configuracion")
-def ver_configuracion(panel: PanelDeConfiguracion) -> esquemas.Configuracion:
+def ver_configuracion(panel: requiere("config.cancelacion")) -> esquemas.Configuracion:
     return _configuracion(panel.negocio)
 
 
 @router.patch("/configuracion")
 def cambiar_configuracion(
-    cambios: esquemas.CambiosDeConfiguracion, panel: PanelDeConfiguracion
+    cambios: esquemas.CambiosDeConfiguracion, panel: requiere("config.cancelacion")
 ) -> esquemas.Configuracion:
     valores = cambios.model_dump(exclude_unset=True)
+    # Un empleado con este permiso cambia solo la seña y la cancelación; lo demás (la página,
+    # los colores, el asistente) es del dueño.
+    if panel.usuario.rol == "empleado" and valores.keys() - CAMPOS_DE_SENA_Y_CANCELACION:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Eso lo cambia el dueño del complejo.")
     if valores.get("whatsapp") == "":
         valores["whatsapp"] = None  # vacío: sin botón de WhatsApp
     sena_tipo = valores.get("sena_tipo", panel.negocio.sena_tipo)
@@ -138,6 +144,25 @@ def cambiar_configuracion(
         s.commit()
         return _configuracion(negocio)
 
+
+# Lo que puede cambiar un empleado con el permiso "config.cancelacion".
+CAMPOS_DE_SENA_Y_CANCELACION = {
+    "sena_tipo",
+    "sena_valor",
+    "sin_sena",
+    "cargo_servicio_pct",
+    "cargo_dentro_de_sena",
+    "horas_cancelacion",
+    "horas_anticipacion",
+    "minutos_para_pagar",
+    "reglas",
+    "tf_horas_para_liberar",
+    "tf_max_liberaciones_mes",
+    "tf_max_faltas",
+    "tf_al_limite",
+    "tf_cambio_de_horario",
+    "tf_condiciones",
+}
 
 # Cómo se nombra cada campo en el historial de actividad.
 CAMPOS_DE_CONFIGURACION = {
@@ -321,13 +346,15 @@ def listar_deportes(panel: PanelActual) -> list[esquemas.Deporte]:
 
 
 @router.get("/canchas")
-def listar_canchas(panel: PanelDeConfiguracion) -> list[esquemas.Cancha]:
+def listar_canchas(panel: requiere("canchas.ver")) -> list[esquemas.Cancha]:
     with sesion_de_negocio(panel.negocio_id) as s:
         return _canchas(s, panel.negocio_id)
 
 
 @router.post("/canchas", status_code=status.HTTP_201_CREATED)
-def crear_cancha(datos: esquemas.NuevaCancha, panel: PanelDeConfiguracion) -> esquemas.Cancha:
+def crear_cancha(
+    datos: esquemas.NuevaCancha, panel: requiere("canchas.modificar")
+) -> esquemas.Cancha:
     with sesion_de_negocio(panel.negocio_id) as s:
         deporte = s.scalar(select(Deporte).where(Deporte.codigo == datos.deporte))
         if deporte is None:
@@ -366,7 +393,7 @@ def crear_cancha(datos: esquemas.NuevaCancha, panel: PanelDeConfiguracion) -> es
 
 @router.patch("/canchas/{cancha_id}")
 def cambiar_cancha(
-    cancha_id: uuid.UUID, cambios: esquemas.CambiosDeCancha, panel: PanelDeConfiguracion
+    cancha_id: uuid.UUID, cambios: esquemas.CambiosDeCancha, panel: requiere("canchas.modificar")
 ) -> esquemas.Cancha:
     with sesion_de_negocio(panel.negocio_id) as s:
         recurso = s.scalar(
@@ -413,7 +440,7 @@ def cambiar_cancha(
 
 @router.put("/canchas/{cancha_id}/partes")
 def cambiar_partes_de_cancha(
-    cancha_id: uuid.UUID, datos: esquemas.PartesDeCancha, panel: PanelDeConfiguracion
+    cancha_id: uuid.UUID, datos: esquemas.PartesDeCancha, panel: requiere("canchas.modificar")
 ) -> esquemas.ResultadoDePartes:
     """Canchas unidas: con qué canchas se arma esta. Al reservarla se bloquean sus partes
     (y al reservar una parte, esta) automáticamente."""
@@ -482,7 +509,7 @@ def listar_adicionales(panel: PanelActual) -> list[esquemas.Adicional]:
 
 @router.post("/adicionales", status_code=status.HTTP_201_CREATED)
 def crear_adicional(
-    datos: esquemas.NuevoAdicional, panel: PanelDeConfiguracion
+    datos: esquemas.NuevoAdicional, panel: requiere("config.servicios")
 ) -> list[esquemas.Adicional]:
     with sesion_de_negocio(panel.negocio_id) as s:
         ultimo = s.scalar(
@@ -508,7 +535,9 @@ def crear_adicional(
 
 @router.patch("/adicionales/{adicional_id}")
 def cambiar_adicional(
-    adicional_id: uuid.UUID, cambios: esquemas.CambiosDeAdicional, panel: PanelDeConfiguracion
+    adicional_id: uuid.UUID,
+    cambios: esquemas.CambiosDeAdicional,
+    panel: requiere("config.servicios"),
 ) -> list[esquemas.Adicional]:
     """El precio nuevo vale para las reservas que vienen: las ya hechas guardan el suyo."""
     with sesion_de_negocio(panel.negocio_id) as s:
@@ -529,7 +558,7 @@ def cambiar_adicional(
 
 @router.delete("/adicionales/{adicional_id}")
 def quitar_adicional(
-    adicional_id: uuid.UUID, panel: PanelDeConfiguracion
+    adicional_id: uuid.UUID, panel: requiere("config.servicios")
 ) -> list[esquemas.Adicional]:
     """Si nunca se pidió, se borra; si ya está en alguna reserva, se desactiva."""
     with sesion_de_negocio(panel.negocio_id) as s:
@@ -585,14 +614,14 @@ def _buscar_cumpleanos(s, panel, cumpleanos_id: uuid.UUID) -> Cumpleanos:
 
 
 @router.get("/cumpleanos")
-def listar_cumpleanos(panel: PanelDeConfiguracion) -> list[esquemas.Cumpleanos]:
+def listar_cumpleanos(panel: requiere("config.servicios")) -> list[esquemas.Cumpleanos]:
     with sesion_de_negocio(panel.negocio_id) as s:
         return _cumpleanos(s, panel.negocio_id)
 
 
 @router.post("/cumpleanos", status_code=status.HTTP_201_CREATED)
 def crear_cumpleanos(
-    datos: esquemas.NuevoCumpleanos, panel: PanelDeConfiguracion
+    datos: esquemas.NuevoCumpleanos, panel: requiere("config.servicios")
 ) -> list[esquemas.Cumpleanos]:
     with sesion_de_negocio(panel.negocio_id) as s:
         ultimo = s.scalar(
@@ -622,7 +651,9 @@ def crear_cumpleanos(
 
 @router.patch("/cumpleanos/{cumpleanos_id}")
 def cambiar_cumpleanos(
-    cumpleanos_id: uuid.UUID, cambios: esquemas.CambiosDeCumpleanos, panel: PanelDeConfiguracion
+    cumpleanos_id: uuid.UUID,
+    cambios: esquemas.CambiosDeCumpleanos,
+    panel: requiere("config.servicios"),
 ) -> list[esquemas.Cumpleanos]:
     """Los cambios valen para los cumpleaños que se reserven después: los ya reservados
     guardan su horario y su precio."""
@@ -651,7 +682,7 @@ def cambiar_cumpleanos(
 
 @router.delete("/cumpleanos/{cumpleanos_id}")
 def quitar_cumpleanos(
-    cumpleanos_id: uuid.UUID, panel: PanelDeConfiguracion
+    cumpleanos_id: uuid.UUID, panel: requiere("config.servicios")
 ) -> list[esquemas.Cumpleanos]:
     """Si nunca se reservó, se borra; si ya tiene reservas, se desactiva."""
     with sesion_de_negocio(panel.negocio_id) as s:
@@ -673,7 +704,7 @@ def quitar_cumpleanos(
 
 
 @router.get("/canchas/{cancha_id}/horarios")
-def ver_horarios(cancha_id: uuid.UUID, panel: PanelDeConfiguracion) -> list[esquemas.Franja]:
+def ver_horarios(cancha_id: uuid.UUID, panel: requiere("precios.ver")) -> list[esquemas.Franja]:
     """Las franjas de una cancha, agrupando los días que tienen el mismo horario y precio."""
     with sesion_de_negocio(panel.negocio_id) as s:
         filas = s.scalars(
@@ -703,7 +734,9 @@ def ver_horarios(cancha_id: uuid.UUID, panel: PanelDeConfiguracion) -> list[esqu
 
 
 @router.put("/horarios")
-def guardar_horarios(datos: esquemas.HorariosDeCanchas, panel: PanelDeConfiguracion) -> dict:
+def guardar_horarios(
+    datos: esquemas.HorariosDeCanchas, panel: requiere("precios.modificar")
+) -> dict:
     """Las nuevas franjas de las canchas elegidas (por ejemplo, "las 4 de fútbol 7"), desde
     hoy o desde la fecha que diga `vigente_desde`.
 
@@ -816,7 +849,7 @@ def guardar_horarios(datos: esquemas.HorariosDeCanchas, panel: PanelDeConfigurac
 
 @router.get("/horarios/reservas-desde")
 def reservas_desde(
-    panel: PanelDeConfiguracion, desde: date, canchas: Annotated[list[uuid.UUID], Query()]
+    panel: requiere("precios.ver"), desde: date, canchas: Annotated[list[uuid.UUID], Query()]
 ) -> dict[str, int]:
     """Cuántas reservas ya hechas hay desde esa fecha en esas canchas (antes de guardar
     precios nuevos: las que caigan en un horario con otro precio se actualizan)."""
@@ -827,7 +860,7 @@ def reservas_desde(
 
 
 @router.get("/canchas/{cancha_id}/precios")
-def historial_de_precios(cancha_id: uuid.UUID, panel: PanelDeConfiguracion) -> list[dict]:
+def historial_de_precios(cancha_id: uuid.UUID, panel: requiere("precios.ver")) -> list[dict]:
     """Las versiones de horarios y precios de la cancha: la programada, la de hoy y las
     anteriores (de la más nueva a la más vieja)."""
     with sesion_de_negocio(panel.negocio_id) as s:
@@ -903,7 +936,21 @@ def _integrante(u: Usuario) -> esquemas.Integrante:
         rol=u.rol,
         activo=u.activo,
         clave_definida=u.password_hash is not None,
+        permisos=sorted(TODOS) if u.rol != "empleado" else sorted(set(u.permisos or ()) & TODOS),
     )
+
+
+@router.get("/permisos")
+def catalogo_de_permisos(panel: PanelDeConfiguracion) -> list[esquemas.GrupoDePermisos]:
+    """Los permisos que se le pueden dar a un empleado, por grupo."""
+    return [
+        esquemas.GrupoDePermisos(
+            grupo=grupo,
+            permisos=[esquemas.Permiso(clave=c, texto=t) for c, t in permisos],
+            por_defecto=[c for c, _ in permisos if c in POR_DEFECTO],
+        )
+        for grupo, permisos in CATALOGO
+    ]
 
 
 def _usuario_auth(u: Usuario) -> UsuarioAuth:
@@ -926,7 +973,14 @@ def invitar_empleado(
     datos: esquemas.NuevoIntegrante, panel: PanelDeConfiguracion, tareas: BackgroundTasks
 ) -> esquemas.IntegranteConLink:
     with sesion_de_negocio(panel.negocio_id) as s:
-        usuario = Usuario(negocio_id=panel.negocio_id, email=datos.email.lower(), rol="empleado")
+        usuario = Usuario(
+            negocio_id=panel.negocio_id,
+            email=datos.email.lower(),
+            rol="empleado",
+            permisos=sorted(set(datos.permisos) & TODOS)
+            if datos.permisos is not None
+            else POR_DEFECTO,
+        )
         s.add(usuario)
         try:
             s.flush()
@@ -985,6 +1039,25 @@ def cambiar_integrante(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
                 "Al dueño no se lo puede desactivar desde el panel. Escribinos a HayCanchas.",
             )
+        if cambios.permisos is not None:
+            nuevos = sorted(set(cambios.permisos) & TODOS)
+            viejos = sorted(set(usuario.permisos or ()) & TODOS)
+            if nuevos != viejos:
+                actividad.registrar(
+                    s,
+                    panel.negocio_id,
+                    actividad.del_panel(panel),
+                    "equipo",
+                    "permisos_cambiados",
+                    f"Cambió los permisos de {usuario.email}",
+                    entidad="usuario",
+                    entidad_id=usuario.id,
+                    antes={"permisos": [ETIQUETAS[p] for p in viejos]},
+                    despues={"permisos": [ETIQUETAS[p] for p in nuevos]},
+                )
+                usuario.permisos = nuevos
+        if cambios.activo is None:
+            return _integrante(usuario)
         if usuario.activo != cambios.activo:
             actividad.registrar(
                 s,
@@ -1008,7 +1081,7 @@ def cambiar_integrante(
 
 @router.get("/actividad")
 def ver_actividad(
-    panel: PanelDeConfiguracion,
+    panel: requiere("actividad.ver"),
     desde: date | None = None,
     hasta: date | None = None,
     usuario_id: uuid.UUID | None = None,
@@ -1081,7 +1154,7 @@ def _periodo(panel, desde: date | None, hasta: date | None) -> tuple[date, date]
 
 @router.get("/analisis")
 def ver_analisis(
-    panel: PanelDeConfiguracion, desde: date | None = None, hasta: date | None = None
+    panel: requiere("estadisticas"), desde: date | None = None, hasta: date | None = None
 ) -> dict:
     """Ocupación por cancha y por franja, facturación día a día y recomendaciones."""
     from app.services.actividad import _json
@@ -1107,7 +1180,7 @@ def _resumen_de_informe(i) -> dict:
 
 
 @router.get("/informes")
-def listar_informes(panel: PanelDeConfiguracion) -> list[dict]:
+def listar_informes(panel: requiere("estadisticas")) -> list[dict]:
     from app.models import Informe
 
     _exigir_plan_pro(panel)
@@ -1122,7 +1195,7 @@ def listar_informes(panel: PanelDeConfiguracion) -> list[dict]:
 
 
 @router.get("/informes/{informe_id}")
-def ver_informe(informe_id: uuid.UUID, panel: PanelDeConfiguracion) -> dict:
+def ver_informe(informe_id: uuid.UUID, panel: requiere("estadisticas")) -> dict:
     from app.models import Informe
 
     _exigir_plan_pro(panel)
@@ -1137,7 +1210,7 @@ def ver_informe(informe_id: uuid.UUID, panel: PanelDeConfiguracion) -> dict:
 
 
 @router.post("/informes", status_code=status.HTTP_201_CREATED)
-def pedir_informe(datos: esquemas.PedidoDeInforme, panel: PanelDeConfiguracion) -> dict:
+def pedir_informe(datos: esquemas.PedidoDeInforme, panel: requiere("estadisticas")) -> dict:
     """Un informe de cualquier período, en el momento (con tope por día: usa la IA)."""
     from app.models import Informe
     from app.services.informes import generar

@@ -18,6 +18,7 @@ import { aIso, desdeIso, fechaLarga, plata, sumarDias } from '../../utils/format
 export default function Agenda() {
   const { slug = '' } = useParams()
   const { data: panel } = usePanel(slug)
+  const puede = (clave: string) => Boolean(panel?.permisos?.includes(clave))
   const [fechaElegida, setFechaElegida] = useState<string | null>(null)
   const [vista, setVista] = useState<'dia' | 'semana'>('dia')
   const agenda = useAgenda(slug, fechaElegida)
@@ -209,14 +210,18 @@ export default function Agenda() {
             )}
             {!modoBloqueo && (
               <span className="flex flex-wrap gap-2">
-                <Boton variante="secundario" onClick={() => { setModoBloqueo(true); setAvisoBloqueo(null) }}>
-                  <Ban className="size-4" aria-hidden="true" />
-                  Bloquear horarios
-                </Boton>
-                <Boton variante="secundario" onClick={() => setVerFijos(!verFijos)}>
-                  <Repeat className="size-4" aria-hidden="true" />
-                  Fijos
-                </Boton>
+                {puede('reservas.crear') && (
+                  <Boton variante="secundario" onClick={() => { setModoBloqueo(true); setAvisoBloqueo(null) }}>
+                    <Ban className="size-4" aria-hidden="true" />
+                    Bloquear horarios
+                  </Boton>
+                )}
+                {puede('turnos_fijos') && (
+                  <Boton variante="secundario" onClick={() => setVerFijos(!verFijos)}>
+                    <Repeat className="size-4" aria-hidden="true" />
+                    Fijos
+                  </Boton>
+                )}
               </span>
             )}
           </div>
@@ -235,11 +240,11 @@ export default function Agenda() {
                 canchas={g.canchas}
                 modoBloqueo={modoBloqueo}
                 seleccionados={seleccionados}
-                onElegirLibre={(cancha, turno) => setLibre({ cancha, turno })}
+                onElegirLibre={(cancha, turno) => puede('reservas.crear') && setLibre({ cancha, turno })}
                 onElegirOcupado={(id) => {
                   // Un bloqueo fijo no es una reserva: abre la lista de bloqueos fijos.
                   const fijo = agenda.data?.canchas.some((c) => c.turnos.some((t) => t.reserva?.id === id && t.reserva.fijo))
-                  if (fijo) setVerFijos(true)
+                  if (fijo) setVerFijos(puede('turnos_fijos'))
                   else setReservaId(id)
                 }}
                 onAlternarSeleccion={alternar}
