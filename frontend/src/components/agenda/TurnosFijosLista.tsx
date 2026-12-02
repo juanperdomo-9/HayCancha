@@ -1,4 +1,4 @@
-import { History, Pencil, RotateCcw } from 'lucide-react'
+import { History, MessageCircle, Pencil, RotateCcw } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 
 import {
@@ -11,6 +11,7 @@ import {
   useTurnosFijos,
 } from '../../api/agenda'
 import { mensaje } from '../../api/client'
+import { urlWhatsapp } from '../../utils/telefono'
 import { Aviso, Boton } from '../ui/Formulario'
 
 const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
@@ -31,7 +32,8 @@ export function TurnosFijosLista({ slug, canchas }: { slug: string; canchas: Can
     <div className="grid gap-2">
       <b className="text-sm">Turnos fijos de juego</b>
       <p className="text-[13px] text-gris">
-        Cada jugador puede liberar una fecha o dejar su turno fijo solo, desde tu página (<span className="font-semibold">/{slug}/turno-fijo</span>). Las reglas
+        Cada jugador puede liberar una fecha o dejar su turno fijo solo, desde tu página (<span className="font-semibold">/{slug}/turno-fijo</span>). Con el
+        botón de WhatsApp le mandás el link. Las reglas
         se cambian en Seña y cancelación.
       </p>
       {turnos.data && activos.length === 0 && <p className="text-sm text-gris">Todavía no hay turnos fijos.</p>}
@@ -90,6 +92,18 @@ function Fila({ slug, t, canchas }: { slug: string; t: TurnoFijo; canchas: Canch
           </BotonChico>
           {t.activo ? (
             <>
+              <a
+                href={`${urlWhatsapp(t.telefono)}?text=${encodeURIComponent(
+                  `Hola ${t.cliente.split(' ')[0]}! Si algún ${DIAS[t.dia_semana].toLowerCase()} no podés venir a tu turno fijo de las ${corta(t.desde)}, liberalo desde acá así lo puede usar otro: ${window.location.origin}/${slug}/turno-fijo`,
+                )}`}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Mandarle el link por WhatsApp"
+                title="Mandarle el link por WhatsApp"
+                className="grid size-9 place-items-center rounded-lg text-gris hover:bg-crema-oscuro"
+              >
+                <MessageCircle className="size-4" aria-hidden="true" />
+              </a>
               <BotonChico activo={vista === 'editar'} onClick={() => setVista(vista === 'editar' ? 'nada' : 'editar')} etiqueta="Editar">
                 <Pencil className="size-4" aria-hidden="true" />
               </BotonChico>

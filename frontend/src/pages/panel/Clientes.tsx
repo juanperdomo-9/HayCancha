@@ -1,12 +1,12 @@
-import { Phone, Repeat, Search } from 'lucide-react'
+import { MessageCircle, Phone, Repeat, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 
 import { mensaje } from '../../api/client'
 import { useCliente, useClientes } from '../../api/panel'
-import { Aviso, Boton, Tarjeta } from '../../components/ui/Formulario'
+import { Aviso, Tarjeta } from '../../components/ui/Formulario'
 import { plata } from '../../utils/formato'
-import { urlLlamar } from '../../utils/telefono'
+import { urlLlamar, urlWhatsapp } from '../../utils/telefono'
 import { EncabezadoSeccion } from './EncabezadoSeccion'
 
 const fecha = (iso: string) => new Date(iso).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'numeric', year: '2-digit' })
@@ -101,12 +101,25 @@ function DetalleDelCliente({ slug, id, onVolver }: { slug: string; id: string; o
                 {c.turno_fijo && ' · tiene turno fijo'}
               </p>
             </div>
-            <a href={urlLlamar(c.telefono)}>
-              <Boton variante="secundario">
+            <span className="flex gap-2">
+              <a
+                href={urlWhatsapp(c.telefono)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#25D366] px-4 py-2.5 text-sm font-bold text-[#0b2e17]"
+              >
+                <MessageCircle className="size-4" aria-hidden="true" />
+                WhatsApp
+              </a>
+              <a
+                href={urlLlamar(c.telefono)}
+                aria-label="Llamar"
+                title="Llamar"
+                className="grid size-10 place-items-center rounded-xl ring-1 ring-linea hover:bg-crema-oscuro"
+              >
                 <Phone className="size-4" aria-hidden="true" />
-                Llamar
-              </Boton>
-            </a>
+              </a>
+            </span>
           </div>
           <ul className="grid grid-cols-3 gap-3">
             {(

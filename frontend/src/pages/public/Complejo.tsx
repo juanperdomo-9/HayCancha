@@ -144,7 +144,12 @@ function PaginaComplejo({ complejo }: { complejo: ComplejoDetalle }) {
           <h2 id="reservar" className="numeros text-[clamp(32px,4vw,42px)] leading-none font-extrabold" style={{ fontStretch: '76%' }}>
             Reservá tu turno
           </h2>
-          <p className="mt-1.5 text-tenue">Elegí {complejo.deportes.length > 1 ? 'el deporte, ' : ''}el día y el horario.</p>
+          <p className="mt-1.5 text-tenue">
+            Elegí {complejo.deportes.length > 1 ? 'el deporte, ' : ''}el día y el horario.{' '}
+            <Link to={`/${complejo.slug}/turno-fijo`} className="font-semibold whitespace-nowrap text-complejo-texto underline underline-offset-2">
+              ¿Tenés turno fijo?
+            </Link>
+          </p>
 
           {(complejo.deportes.length > 1 || complejo.cumpleanos?.length > 0) && (
             <div className="-mx-0.5 mt-5 flex gap-2 overflow-x-auto p-0.5 [scrollbar-width:none]" aria-label="Deporte">

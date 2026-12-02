@@ -197,7 +197,7 @@ export function Numero({
           {Math.abs(cambio)}% contra {contra}
         </span>
       ) : (
-        <span className="text-[13px] text-gris">{previo ? `Igual que ${contra}` : `Sin datos de ${contra}`}</span>
+        <span className="text-[13px] text-gris">{previo ? `Igual que ${contra}` : `Sin datos ${contra.replace(/^el /, 'del ')}`}</span>
       )}
       {nota && <span className="text-[13px] text-gris">{nota}</span>}
     </li>
